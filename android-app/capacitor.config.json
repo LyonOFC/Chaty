@@ -1,0 +1,7 @@
+{
+  "appId": "com.chaty.app",
+  "appName": "Chaty",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "backgroundColor": "#0a0912" }
+}

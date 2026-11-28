@@ -22,11 +22,17 @@ function write(file, content) {
 // 1. Copiar plugin nativo y recursos.
 const javaDir = path.join(A, 'app/src/main/java/com/chaty/app');
 
-if (!fs.existsSync(javaDir)) die('No existe ' + javaDir);
+if (!fs.existsSync(javaDir)) {
+  die('No existe ' + javaDir);
+}
 
 for (const name of ['AppwritePushPlugin.kt', 'MainActivity.java']) {
   const source = path.join(N, name);
-  if (!fs.existsSync(source)) die('No existe ' + source);
+
+  if (!fs.existsSync(source)) {
+    die('No existe ' + source);
+  }
+
   fs.copyFileSync(source, path.join(javaDir, name));
 }
 
@@ -34,7 +40,10 @@ const drawableDir = path.join(A, 'app/src/main/res/drawable');
 fs.mkdirSync(drawableDir, { recursive: true });
 
 const iconSource = path.join(N, 'ic_notification.xml');
-if (!fs.existsSync(iconSource)) die('No existe ' + iconSource);
+
+if (!fs.existsSync(iconSource)) {
+  die('No existe ' + iconSource);
+}
 
 fs.copyFileSync(
   iconSource,
@@ -93,20 +102,22 @@ variables = setNumber(variables, 'targetSdkVersion', 37);
 
 write(variablesPath, variables);
 
-// 4. Appwrite SDK.
+// 4. Configurar Appwrite SDK 31.0.1.
 // AGP 9 incorpora Kotlin. No instalar el plugin Kotlin por separado.
 const appGradlePath = path.join(A, 'app/build.gradle');
 let appGradle = read(appGradlePath);
 
+// Eliminar el plugin Kotlin antiguo si existe.
 appGradle = appGradle.replace(
   /^\s*apply plugin: ['"]kotlin-android['"]\s*\n/gm,
   ''
 );
 
+// Asegurar que se utilice Appwrite SDK 31.0.1.
 if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
   appGradle = appGradle.replace(
     /io\.appwrite:sdk-for-android:[^'"]+/,
-    'io.appwrite:sdk-for-android:30.0.0'
+    'io.appwrite:sdk-for-android:31.0.1'
   );
 } else {
   if (!/dependencies\s*\{/.test(appGradle)) {
@@ -115,16 +126,31 @@ if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
 
   appGradle = appGradle.replace(
     /dependencies\s*\{/,
-    'dependencies {\n    implementation "io.appwrite:sdk-for-android:30.0.0"'
+    'dependencies {\n    implementation "io.appwrite:sdk-for-android:31.0.1"'
   );
 }
 
 write(appGradlePath, appGradle);
 
-// No modificar AGP ni Gradle Wrapper.
-// Capacitor 9 genera sus versiones oficiales.
+// 5. Verificar el import del plugin nativo.
+const pluginPath = path.join(N, 'AppwritePushPlugin.kt');
+let plugin = read(pluginPath);
+
+plugin = plugin.replace(
+  /^import\s+io\.appwrite\.Push\s*$/m,
+  'import io.appwrite.services.Push'
+);
+
+if (!/^import\s+io\.appwrite\.services\.Push\s*$/m.test(plugin)) {
+  die('No se encontró el import de Push en AppwritePushPlugin.kt. Revisa sus imports.');
+}
+
+write(pluginPath, plugin);
+
+// 6. Finalizar.
 console.log('✅ Parche Android aplicado');
 console.log('✅ Capacitor 9.0.0-rc.1');
-console.log('✅ Appwrite SDK 30.0.0');
+console.log('✅ Appwrite SDK: 31.0.1');
+console.log('✅ Import de Push verificado');
 console.log('✅ Android API 37');
 console.log('✅ minSdk 26');

@@ -1,10 +1,20 @@
 package com.chaty.app   // <-- cambia por el applicationId de tu app (capacitor.config.ts → appId)
 
+import android.Manifest
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.WindowCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import io.appwrite.Client
 import io.appwrite.services.Push
 import io.appwrite.services.Account
@@ -23,7 +33,10 @@ import org.json.JSONObject
  *   3. Llegan eventos a JS:  notificationReceived (app abierta) / notificationOpened (tap)
  *   4. JS llama signOut() -> push.close() + se borra la sesión nativa
  */
-@CapacitorPlugin(name = "AppwritePush")
+@CapacitorPlugin(
+    name = "AppwritePush",
+    permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")]
+)
 class AppwritePushPlugin : Plugin() {
 
     // Credenciales públicas del proyecto (no son secretas).
@@ -69,6 +82,67 @@ class AppwritePushPlugin : Plugin() {
     }
 
     // ───────────────────────── Métodos expuestos a JS ─────────────────────────
+
+    private fun notifEnabled(): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** ¿Están activadas las notificaciones de Chaty en el sistema? */
+    @PluginMethod
+    fun notifStatus(call: PluginCall) {
+        call.resolve(JSObject().put("enabled", notifEnabled()))
+    }
+
+    /** Muestra el cuadro de permiso del sistema (Android 13+). En versiones viejas no hace falta. */
+    @PluginMethod
+    fun requestNotif(call: PluginCall) {
+        if (notifEnabled() || Build.VERSION.SDK_INT < 33) {
+            call.resolve(JSObject().put("enabled", notifEnabled())); return
+        }
+        requestPermissionForAlias("notifications", call, "notifCallback")
+    }
+
+    @PermissionCallback
+    fun notifCallback(call: PluginCall) {
+        call.resolve(JSObject().put("enabled", notifEnabled()))
+    }
+
+    /** Abre los ajustes de notificaciones de Chaty (por si el usuario ya rechazó el permiso antes). */
+    @PluginMethod
+    fun openNotifSettings(call: PluginCall) {
+        try {
+            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+            call.resolve()
+        } catch (e: Exception) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                call.resolve()
+            } catch (e2: Exception) {
+                call.reject(e2.message ?: "No se pudo abrir los ajustes")
+            }
+        }
+    }
+
+    /** Pinta la franja de la barra de estado/navegación y pone los iconos claros u oscuros. */
+    @PluginMethod
+    fun setBars(call: PluginCall) {
+        val color = try { Color.parseColor(call.getString("color") ?: "#14131e") } catch (e: Exception) { Color.parseColor("#14131e") }
+        val dark = call.getBoolean("dark", true) ?: true
+        activity.runOnUiThread {
+            try {
+                val w = activity.window
+                w.decorView.setBackgroundColor(color)
+                val c = WindowCompat.getInsetsController(w, w.decorView)
+                c.isAppearanceLightStatusBars = !dark
+                c.isAppearanceLightNavigationBars = !dark
+            } catch (_: Exception) {}
+            call.resolve()
+        }
+    }
 
     /** ¿Ya hay una sesión nativa guardada? (sobrevive a reinicios de la app) */
     @PluginMethod

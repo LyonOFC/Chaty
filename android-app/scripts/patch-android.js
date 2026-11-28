@@ -4,6 +4,7 @@ const path = require('path');
 
 const A = path.join(__dirname, '..', 'android');
 const N = path.join(__dirname, '..', 'native');
+const RES = path.join(A, 'app/src/main/res');
 
 function die(message) {
   console.error('\n❌ PARCHE FALLÓ: ' + message + '\n');
@@ -19,7 +20,69 @@ function write(file, content) {
   fs.writeFileSync(file, content);
 }
 
-// 1. Copiar plugin nativo y recursos.
+// Mover y combinar carpetas sin perder archivos.
+function mergeDirectory(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+
+    if (entry.isDirectory()) {
+      mergeDirectory(from, to);
+      fs.rmSync(from, { recursive: true, force: true });
+    } else {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+
+      if (fs.existsSync(to)) {
+        fs.rmSync(to, { force: true });
+      }
+
+      fs.renameSync(from, to);
+    }
+  }
+}
+
+// Corregir nombres mipmap con guion bajo.
+function fixMipmapDirectories(root) {
+  if (!fs.existsSync(root)) return;
+
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+
+    const full = path.join(root, entry.name);
+
+    // Corregir recursivamente las subcarpetas.
+    fixMipmapDirectories(full);
+
+    if (/^mipmap_(?:ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|anydpi)(?:-|$)/.test(entry.name)) {
+      const correctName = entry.name.replace(/^mipmap_/, 'mipmap-');
+      const correctPath = path.join(root, correctName);
+
+      console.log('🔧 Corrigiendo:', entry.name, '→', correctName);
+
+      mergeDirectory(full, correctPath);
+      fs.rmSync(full, { recursive: true, force: true });
+    }
+  }
+}
+
+// Verificar que no quede ninguna carpeta incorrecta.
+function validateMipmapDirectories(root) {
+  if (!fs.existsSync(root)) return;
+
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+
+    if (/^mipmap_(?:ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|anydpi)(?:-|$)/.test(entry.name)) {
+      die('Carpeta mipmap inválida: ' + path.join(root, entry.name));
+    }
+
+    validateMipmapDirectories(path.join(root, entry.name));
+  }
+}
+
+// 1. Copiar plugin nativo.
 const javaDir = path.join(A, 'app/src/main/java/com/chaty/app');
 
 if (!fs.existsSync(javaDir)) {
@@ -34,7 +97,8 @@ for (const name of ['AppwritePushPlugin.kt', 'MainActivity.java']) {
   fs.copyFileSync(source, path.join(javaDir, name));
 }
 
-const drawableDir = path.join(A, 'app/src/main/res/drawable');
+// 2. Copiar icono de notificaciones.
+const drawableDir = path.join(RES, 'drawable');
 fs.mkdirSync(drawableDir, { recursive: true });
 
 const iconSource = path.join(N, 'ic_notification.xml');
@@ -46,29 +110,17 @@ fs.copyFileSync(
   path.join(drawableDir, 'ic_notification.xml')
 );
 
-// 2. Limpiar recursos de iconos antiguos e inválidos.
+// 3. Preparar y limpiar recursos.
 const resSource = path.join(N, 'res');
-const resTarget = path.join(A, 'app/src/main/res');
 
 if (!fs.existsSync(resSource)) die('No existe ' + resSource);
 
-fs.mkdirSync(resTarget, { recursive: true });
+fs.mkdirSync(RES, { recursive: true });
 
-// Eliminar carpetas mipmap con guion bajo.
-// Android requiere nombres como mipmap-hdpi, no mipmap_hdpi.
-for (const entry of fs.readdirSync(resTarget, { withFileTypes: true })) {
-  if (
-    entry.isDirectory() &&
-    /^mipmap_(?:ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|anydpi)/.test(entry.name)
-  ) {
-    fs.rmSync(path.join(resTarget, entry.name), {
-      recursive: true,
-      force: true
-    });
-  }
-}
+// Corregir carpetas existentes antes de copiar.
+fixMipmapDirectories(RES);
 
-// Limpiar iconos anteriores de las carpetas válidas.
+// Limpiar iconos anteriores.
 function removeOldLauncherResources(dir) {
   if (!fs.existsSync(dir)) return;
 
@@ -83,15 +135,24 @@ function removeOldLauncherResources(dir) {
   }
 }
 
-removeOldLauncherResources(resTarget);
+removeOldLauncherResources(RES);
 
-// Copiar recursos validando extensiones y contenido.
+// 4. Copiar recursos validando extensiones y contenido.
 function copyValidatedResources(from, to) {
   fs.mkdirSync(to, { recursive: true });
 
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
     const source = path.join(from, entry.name);
-    const target = path.join(to, entry.name);
+
+    // Normalizar nombres de carpetas durante la copia.
+    const targetName = entry.isDirectory()
+      ? entry.name.replace(
+          /^mipmap_(?=(?:ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|anydpi)(?:-|$))/,
+          'mipmap-'
+        )
+      : entry.name;
+
+    const target = path.join(to, targetName);
 
     if (entry.isDirectory()) {
       copyValidatedResources(source, target);
@@ -124,13 +185,18 @@ function copyValidatedResources(from, to) {
   }
 }
 
-copyValidatedResources(resSource, resTarget);
+copyValidatedResources(resSource, RES);
 
-// 3. Configurar apariencia de las barras del sistema.
-const stylesPath = path.join(
-  A,
-  'app/src/main/res/values/styles.xml'
-);
+// Corregir también cualquier carpeta creada durante la copia.
+fixMipmapDirectories(RES);
+
+// Comprobación obligatoria antes de Gradle.
+validateMipmapDirectories(RES);
+
+console.log('✅ Todas las carpetas mipmap tienen nombres válidos.');
+
+// 5. Configurar apariencia de las barras del sistema.
+const stylesPath = path.join(RES, 'values/styles.xml');
 
 if (fs.existsSync(stylesPath)) {
   let styles = read(stylesPath);
@@ -145,7 +211,7 @@ if (fs.existsSync(stylesPath)) {
   }
 }
 
-// 4. Configurar AndroidManifest.
+// 6. Configurar AndroidManifest.
 const manifestPath = path.join(
   A,
   'app/src/main/AndroidManifest.xml'
@@ -181,7 +247,7 @@ for (const permission of permissions) {
 
 write(manifestPath, manifest);
 
-// 5. Configurar Android API 37.
+// 7. Configurar Android API 37.
 const variablesPath = path.join(A, 'variables.gradle');
 let variables = read(variablesPath);
 
@@ -201,7 +267,7 @@ variables = setNumber(variables, 'targetSdkVersion', 37);
 
 write(variablesPath, variables);
 
-// 6. Configurar Appwrite SDK 31.0.1.
+// 8. Configurar Appwrite SDK 31.0.1.
 const appGradlePath = path.join(A, 'app/build.gradle');
 let appGradle = read(appGradlePath);
 
@@ -228,7 +294,7 @@ if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
 
 write(appGradlePath, appGradle);
 
-// 7. Verificar import del plugin nativo.
+// 9. Verificar import del plugin nativo.
 const pluginPath = path.join(N, 'AppwritePushPlugin.kt');
 let plugin = read(pluginPath);
 
@@ -243,10 +309,12 @@ if (!/^import\s+io\.appwrite\.services\.Push\s*$/m.test(plugin)) {
 
 write(pluginPath, plugin);
 
-// 8. Finalizar.
+// 10. Verificación final.
+validateMipmapDirectories(RES);
+
 console.log('✅ Parche Android aplicado');
+console.log('✅ Carpetas mipmap corregidas automáticamente');
 console.log('✅ Recursos PNG/XML verificados');
-console.log('✅ Carpetas mipmap inválidas eliminadas');
 console.log('✅ Capacitor 9.0.0-rc.1');
 console.log('✅ Appwrite SDK: 31.0.1');
 console.log('✅ Android API 37');

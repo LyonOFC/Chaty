@@ -18,7 +18,8 @@ const presTxt=p=>p?(p.on?'en línea':seenTxt(p.seen)):'';
 const dt=t=>new Date(t*1e3).toLocaleDateString([],{day:'numeric',month:'long',year:'numeric'});
 const pref=k=>{try{return localStorage.getItem(k)!=='0'}catch(e){return true}};
 const setPref=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch(e){}};
-function theme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('ct',t)}catch(e){}$('#th1').innerHTML=ic(t=='dark'?'sun':'moon');const tc=document.querySelector('meta[name=theme-color]');tc&&tc.setAttribute('content',t=='dark'?'#0a0912':'#f3f1fb')}
+function bars(){try{const P=NP();if(!P)return;const d=document.documentElement.dataset.theme!='light';const r=P.setBars({color:d?'#14131e':'#ffffff',dark:d});r&&r.catch&&r.catch(()=>{})}catch(e){}}
+function theme(t){document.documentElement.dataset.theme=t;bars();try{localStorage.setItem('ct',t)}catch(e){}$('#th1').innerHTML=ic(t=='dark'?'sun':'moon');const tc=document.querySelector('meta[name=theme-color]');tc&&tc.setAttribute('content',t=='dark'?'#0a0912':'#f3f1fb')}
 let me,chats=[],cur=null,CT=[],pickN=null,ST={},ctx=null,tn=0,lastL='',pbusy=0,live=0,es,firstLoad=1,filt='all',qry='',CON=null,lastTy=0,pushOn=false;
 function shrink(file,S=256){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d'),m=Math.min(im.width,im.height);x.drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,S,S);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>ok('');im.src=URL.createObjectURL(file)})}
 async function api(a,d={}){try{const o={a};for(const k in d)o[k]=d[k] instanceof File?await shrink(d[k]):d[k];
@@ -99,8 +100,28 @@ function askPush(){let seen;try{seen=localStorage.getItem('cpa')}catch(e){}if(se
   y.onclick=async()=>{mark();closeSheet();if(await enablePush())snack('Notificaciones activadas')};n.onclick=()=>{mark();closeSheet()};b.append(y,n)})}
 /* ============ APK nativo: Appwrite Push (plugin Capacitor "AppwritePush") ============ */
 const NP=()=>{try{const C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return null;return(C.Plugins&&C.Plugins.AppwritePush)||C.registerPlugin('AppwritePush')}catch(e){return null}};
-let npBound=0;
-async function nativePush(){const P=NP();if(!P||!me)return;
+let npBound=0,npOK=false;
+/* Pide el permiso de notificaciones del teléfono. manual=1 → siempre intenta y, si está bloqueado, lleva a los ajustes. */
+async function ensureNotif(manual){const P=NP();if(!P)return true;
+ try{let s=await P.notifStatus();if(s.enabled){npOK=true;return true}
+  let asked='';try{asked=localStorage.getItem('cna')}catch(e){}
+  if(!manual&&asked)return false;
+  try{localStorage.setItem('cna','1')}catch(e){}
+  s=await P.requestNotif();npOK=!!s.enabled;if(npOK)return true;
+  if(manual)notifBlocked();else snack('Notificaciones desactivadas. Actívalas en Mi perfil.');
+  return false}catch(e){return false}}
+function notifBlocked(){sheet('Notificaciones desactivadas',b=>{b.append(mk('div','sub','Para que Chaty te avise de los mensajes aunque esté cerrada, activa las notificaciones en los ajustes del teléfono.'));
+ const y=mk('button','btn','Abrir ajustes'),n=mk('button','btn ghost','Ahora no');y.onclick=()=>{closeSheet();try{NP().openNotifSettings().catch(()=>{})}catch(e){}};n.onclick=closeSheet;b.append(y,n)})}
+/* Pantallita al iniciar sesión: si las notificaciones están apagadas, manda a los ajustes del teléfono. */
+let npWait=0;
+async function notifScreen(){const P=NP();if(!P)return;
+ try{const s=await P.notifStatus();if(s.enabled){npOK=true;return}
+  sheet('Activar notificaciones',b=>{b.append(mk('div','big','🔔'),mk('div','sub','Activa las notificaciones de Chaty para enterarte de tus mensajes aunque tengas la app cerrada.'));
+   const y=mk('button','btn','Activar'),n=mk('button','btn ghost','Ahora no');
+   y.onclick=()=>{npWait=1;closeSheet();P.openNotifSettings().catch(()=>{})};n.onclick=closeSheet;b.append(y,n)})}catch(e){}}
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!npWait||!NP())return;
+ try{const s=await NP().notifStatus();if(s.enabled){npWait=0;npOK=true;snack('Notificaciones activadas');nativePush()}}catch(e){}});
+async function nativePush(){const P=NP();if(!P||!me)return;bars();notifScreen();
  try{
   if(!npBound){npBound=1;
    P.addListener('notificationOpened',e=>{const d=(e&&e.data)||{};if(d.chat)openChat(d.chat)});   // tap en la notificación → abre ese chat
@@ -268,16 +289,20 @@ async function pickContacts(title,btnLabel,exclude,onDone){sheet(title,async b=>
 function newGroup(){const key=Math.random().toString(36).slice(2)+Date.now().toString(36);let busy=0;
  sheet('Nuevo grupo',async b=>{b.append(mk('div','sub','Cargando…'));const all=(await getContacts(1)).filter(u=>!u.blocked);b.innerHTML='';
   if(!all.length){b.append(mk('div','sub','Primero agrega contactos para poder armar un grupo.'));const a=mk('button','btn','Agregar contacto');a.onclick=addContact;b.append(a);return}
+  let gfile=null;const gbox=mk('span'),gpv=mk('span','av ph'),gl=mk('label','pick'),gi=Object.assign(mk('input'),{type:'file',accept:'image/*',hidden:true});gpv.innerHTML=ic('camera');gbox.append(gpv);gl.append(gbox,mk('span','','Foto del grupo (opcional)'),gi);
+  gi.onchange=()=>{if(gi.files[0]){gfile=gi.files[0];const im=mk('img','av');im.src=URL.createObjectURL(gfile);gbox.replaceChildren(im)}};
   const name=field('Nombre del grupo','',30),sel=new Set(),tags=mk('div','tags'),q=field('Buscar contacto','',40),box=mk('div'),go=mk('button','btn','Crear grupo'),er=mk('div','err');
   const upd=()=>{tags.innerHTML='';sel.forEach(id=>{const u=all.find(x=>x.id==id),t=mk('button','tag2');t.append(av(u),u.name.split(' ')[0]);t.onclick=()=>{sel.delete(id);upd();draw()};tags.append(t)});tags.classList.toggle('hidden',!sel.size);go.disabled=busy||!sel.size||!name.value.trim();go.textContent='Crear grupo'+(sel.size?' · '+sel.size:'')};
   const draw=()=>{box.innerHTML='';const t=q.value.toLowerCase();all.filter(u=>!t||u.name.toLowerCase().includes(t)).forEach(u=>{const r=crow(u,()=>{sel.has(u.id)?sel.delete(u.id):sel.add(u.id);upd();r.classList.toggle('on',sel.has(u.id))});r.classList.toggle('on',sel.has(u.id));const ck=mk('span','ck');ck.innerHTML=ic('check','sm');r.append(ck);box.append(r)})};
   name.oninput=upd;q.oninput=draw;
-  go.onclick=async()=>{if(busy)return;busy=1;upd();const r=await api('group',{name:name.value,members:[...sel],key});busy=0;if(r.err){er.textContent=r.err;return upd()}closeSheet();await loadChats(1);openChat(r.id)};
-  b.append(name,tags,q,box,er,go);upd();draw()})}
+  go.onclick=async()=>{if(busy)return;busy=1;upd();const r=await api('group',{name:name.value,members:[...sel],key,photo:gfile});busy=0;if(r.err){er.textContent=r.err;return upd()}closeSheet();await loadChats(1);openChat(r.id)};
+  b.append(gl,name,tags,q,box,er,go);upd();draw()})}
 function groupInfo(S){const g=S.info,admin=g.admin==me.id;sheet('Grupo',b=>{
- const card=mk('div','card');card.append(av({id:g.id,name:g.name}),mk('b','',g.name),mk('small','',(g.members||[]).length+' miembros'));b.append(card);
+ const card=mk('div','card');card.append(av({id:g.id,name:g.name,photo:g.photo}),mk('b','',g.name),mk('small','',(g.members||[]).length+' miembros'));b.append(card);
  if(g.created)b.append(sec('Creado',dt(g.created)+' por '+nameOf(S,g.admin)));
- if(admin){const n=field('Nombre del grupo',g.name,30);b.append(n,actBtn('edit','Cambiar nombre',async()=>{const r=await api('gname',{chat:g.id,name:n.value});if(r.err)return snack(r.err);snack('Nombre actualizado');closeSheet();reopen()}),
+ if(admin){const n=field('Nombre del grupo',g.name,30),gf=Object.assign(mk('input'),{type:'file',accept:'image/*',hidden:true});
+  gf.onchange=async()=>{if(!gf.files[0])return;const r=await api('gname',{chat:g.id,name:g.name,photo:gf.files[0]});if(r.err)return snack(r.err);snack('Foto del grupo actualizada');closeSheet();reopen()};
+  b.append(gf,actBtn('camera','Cambiar foto del grupo',()=>gf.click()),n,actBtn('edit','Cambiar nombre',async()=>{const r=await api('gname',{chat:g.id,name:n.value});if(r.err)return snack(r.err);snack('Nombre actualizado');closeSheet();reopen()}),
   actBtn('userplus','Agregar participantes',()=>pickContacts('Agregar al grupo','Agregar',(g.members||[]).map(u=>u.id),async(ids,bb)=>{const r=await api('gadd',{chat:g.id,members:ids});if(r.err){snack(r.err);return closeSheet()}closeSheet();snack('Participantes agregados');reopen()})))}
  b.append(mk('div','grp','Participantes'));
  (g.members||[]).forEach(u=>{const r=crow({id:u.id,name:u.id==me.id?'Tú':u.name,photo:u.photo,bio:fmt(u.id)},()=>u.id!=me.id&&userInfo(u.id));if(u.admin)r.querySelector('.n').append(mk('span','pill','Admin'));
@@ -299,6 +324,8 @@ function profile(){sheet('Mi perfil',b=>{
   actBtn('ban','Contactos bloqueados',blockedSheet),
   mk('div','grp','Notificaciones'),swRow('Avisos dentro de la app','Tarjeta arriba cuando llega un mensaje',pref('cb'),v=>setPref('cb',v)),swRow('Sonido','Un sonidito al recibir mensajes',pref('cs'),v=>setPref('cs',v)));
  if(pushOK()){const pr=swRow('Notificaciones del sistema','Aunque tengas la app cerrada (opcional)',pushOn,async v=>{if(v){const ok=await enablePush();if(!ok)pr.querySelector('input').checked=false}else{try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}pushOn=false}catch(e){}}});b.append(pr)}
+ if(NP()){const nb=actBtn('bell','Notificaciones del teléfono',async()=>{if(!(await ensureNotif(1)))return;snack('Notificaciones activadas');nativePush()});
+  NP().notifStatus().then(s=>{nb.querySelector('span').textContent=s.enabled?'Notificaciones activadas ✓':'Activar notificaciones del teléfono';nb.onclick=()=>s.enabled?NP().openNotifSettings().catch(()=>{}):ensureNotif(1).then(ok=>ok&&(snack('Notificaciones activadas'),nativePush()))}).catch(()=>{});b.append(nb)}
  if(NP())b.append(swRow('Mensajes instantáneos','Deja una notificación fija para que los mensajes lleguen al momento con la app cerrada',pref('cf'),async v=>{setPref('cf',v);try{await NP().setForeground({enabled:v})}catch(e){}}));
  const seg=mk('div','seg'),cur0=document.documentElement.dataset.theme;[['dark','moon','Oscuro'],['light','sun','Claro']].forEach(([t,i,l])=>{const x=mk('button',t==cur0?'on':'');x.innerHTML=ic(i,'sm')+l;x.onclick=()=>{theme(t);[...seg.children].forEach(y=>y.classList.toggle('on',y==x))};seg.append(x)});
  const out=actBtn('logout','Cerrar sesión',async()=>{const NPl=NP();if(NPl){try{await api('apwoff');await NPl.signOut()}catch(e){}}try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);

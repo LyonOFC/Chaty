@@ -1,5 +1,9 @@
 const IOS=/iPhone|iPad|iPod/.test(self.navigator.userAgent);
-self.addEventListener('install',()=>self.skipWaiting());
+/* Modo sin conexión: Chrome (APK tipo TWA) exige que la app responda algo aunque no haya internet */
+const CACHE='chaty-v1';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['/','/style.css','/app.js','/icon-192.png'])).catch(()=>{}))});
+self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||u.pathname.startsWith('/api'))return;
+  e.respondWith(fetch(r).then(res=>{if(res.ok&&u.origin===location.origin){const cp=res.clone();caches.open(CACHE).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r).then(m=>m||caches.match('/'))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('push',e=>{
   let d={};try{d=e.data.json()}catch(x){d={title:'Chaty',body:e.data?e.data.text():''}}

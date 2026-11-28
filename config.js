@@ -14,5 +14,17 @@ module.exports = {
     d: 'VBUT8o492jVTXjVUrtz1kyMdxmaY2mS8O30Nt1UxKus'
   },
   VAPID_SUBJECT: env.VAPID_SUBJECT || 'mailto:admin@chaty.app',
+  // APK (TWA). Pega aquí los datos que te da PWABuilder al generar el Android package
+  // (ver LEEME.txt). Sirven para que la app abra a pantalla completa, sin barra del navegador.
+  TWA_PACKAGE: env.TWA_PACKAGE || '',   // ej. 'app.vercel.chaty_weld.twa'
+  TWA_SHA256: env.TWA_SHA256 || '',     // ej. 'AB:CD:12:...'  (SHA-256 fingerprint)
+  // Appwrite (notificaciones push del APK). La API key solo vive en el servidor, nunca dentro del APK.
+  AW_ENDPOINT: env.AW_ENDPOINT || 'https://nyc.cloud.appwrite.io/v1',
+  AW_PROJECT: env.AW_PROJECT || '6b0a25710031513eaf6e',
+  AW_KEY: env.AW_KEY || 'standard_7420d7ecbb114def941ffbf29d2772da402e5b0f2d5f6f30d72280d9074f644ef475ffeb45bd2782e22ad2990ac1b7fb6a94881d797862b89df48da54012fba53caffa65795d94bd8140bf49d8b012f8224204c6d637b85181ef18577ce763fb4f188269ff572f490c6030dd011eff19ca628206442db9f85ca2c7d3ebb3053f',
+  // APK (TWA con PWABuilder): pega aquí el paquete y la huella SHA-256 que te da PWABuilder al generar el APK.
+  // Sirve para que la app abra a pantalla completa, sin barra de dirección.
+  TWA_PACKAGE: env.TWA_PACKAGE || '',            // ej. 'app.vercel.chaty_weld.twa'
+  TWA_SHA256: env.TWA_SHA256 || '',              // ej. '14:6D:E9:...'
   SESSION_SECRET: env.SESSION_SECRET || ''
 };

@@ -1,4 +1,9 @@
 /* ============ utilidades ============ */
+/* En la web (Vercel) API='' y se usa la misma dirección. Dentro del APK, api.js define window.CHATY_API con la dirección del servidor. */
+const API=(window.CHATY_API||'').replace(/\/$/,'');
+const TK=()=>{try{return localStorage.getItem('ctk')||''}catch(e){return''}};
+const setTK=t=>{try{t?localStorage.setItem('ctk',t):localStorage.removeItem('ctk')}catch(e){}};
+const U=p=>p&&p[0]=='/'?API+p:p;
 const $=s=>document.querySelector(s);
 const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ic=(n,c='')=>`<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
@@ -17,10 +22,12 @@ function theme(t){document.documentElement.dataset.theme=t;try{localStorage.setI
 let me,chats=[],cur=null,CT=[],pickN=null,ST={},ctx=null,tn=0,lastL='',pbusy=0,live=0,es,firstLoad=1,filt='all',qry='',CON=null,lastTy=0,pushOn=false;
 function shrink(file,S=256){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d'),m=Math.min(im.width,im.height);x.drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,S,S);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>ok('');im.src=URL.createObjectURL(file)})}
 async function api(a,d={}){try{const o={a};for(const k in d)o[k]=d[k] instanceof File?await shrink(d[k]):d[k];
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});const j=await r.json();if(r.status==401&&me)location.reload();return j}catch(e){return{err:'Sin conexión'}}}
+ const H={'Content-Type':'application/json'},t=TK();if(t)H.Authorization='Bearer '+t;
+ const r=await fetch(API+'/api',{method:'POST',headers:H,body:JSON.stringify(o)});const j=await r.json();
+ if(j&&j.token)setTK(j.token);if(a=='logout')setTK('');if(r.status==401){setTK('');if(me)location.reload()}return j}catch(e){return{err:'Sin conexión'}}}
 const cols=['#ff7a59','#7c4dff','#ec4899','#3b82f6','#f59e0b','#06b6d4','#a855f7','#ef4444'];
 const hue=id=>[...String(id)].reduce((a,c)=>a+c.charCodeAt(0),0);
-function av(u,cls=''){if(u.photo){const i=document.createElement('img');i.src=u.photo;i.className='av '+cls;return i}
+function av(u,cls=''){if(u.photo){const i=document.createElement('img');i.src=U(u.photo);i.className='av '+cls;return i}
  const d=mk('div','av '+cls);d.style.background=cols[hue(u.id)%cols.length];d.style.backgroundImage='linear-gradient(160deg,#ffffff40,#00000030)';d.textContent=([...(u.name||'?')][0]||'?').toUpperCase();return d}
 function avd(u,cls,on){const w=mk('span','avw');w.append(av(u,cls));if(on)w.append(mk('i','dot'));return w}
 /* ---- emojis estilo iPhone: nativos en Apple, imágenes Apple en el resto ---- */
@@ -68,8 +75,8 @@ $('#fr').onsubmit=async e=>{e.preventDefault();if(!pickN)return $('#re').textCon
  const r=await api('register',d);r.err?$('#re').textContent=r.err:start()};
 async function loadCountries(){if(CT.length)return;const r=await api('countries');if(!Array.isArray(r))return;CT=r;$('#rc').innerHTML=CT.map(c=>`<option value="${c.code}">${c.name} (+${c.dial})</option>`).join('');await genNums()}
 async function start(){loadCountries();const m=await api('me');if(m.err)return showAuth(0);me=m;
- $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');$('#splash').classList.add('hidden');head();await loadChats(1);firstLoad=0;rt();pushInit();api('ping');
- const c=new URLSearchParams(location.search).get('chat');if(c){history.replaceState(null,'','/');openChat(c)}}
+ $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');$('#splash').classList.add('hidden');head();await loadChats(1);firstLoad=0;rt();pushInit();api('ping');setTimeout(askPush,2500);nativePush();setTimeout(askPush,2500);
+ const c=new URLSearchParams(location.search).get('chat');if(c){try{history.replaceState(null,'','/')}catch(e){}openChat(c)}}
 function head(){$('#prof').replaceChildren(av(me))}
 
 /* ============ notificaciones del sistema (opcional) ============ */
@@ -78,17 +85,36 @@ const info=t=>sheet('Aviso',b=>{b.append(mk('div','sub',t));const x=mk('button',
 async function subscribe(key){const reg=await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();
  if(s){const cur=s.options&&s.options.applicationServerKey,want=u8(key);if(cur&&(cur.byteLength!=want.length||new Uint8Array(cur).some((v,i)=>v!=want[i]))){await s.unsubscribe();s=null}}
  if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key)});await api('push',{sub:s.toJSON()})}
-const pushOK=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
+const pushOK=()=>!API&&'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
 function pushInit(){if(!pushOK())return;pushOn=Notification.permission==='granted';if(pushOn)api('vapid').then(k=>k.key&&subscribe(k.key)).catch(()=>{})}
+function askPush(){if(!me||!pushOK()||Notification.permission!=='default'||!$('#modal').classList.contains('hidden'))return;try{if(localStorage.getItem('cpa'))return;localStorage.setItem('cpa','1')}catch(e){}
+ sheet('Activar notificaciones',b=>{b.append(mk('div','sub','Para enterarte de tus mensajes aunque tengas Chaty cerrado.'));const y=mk('button','btn','Activar'),n=mk('button','btn ghost','Ahora no');y.onclick=async()=>{closeSheet();await enablePush()};n.onclick=closeSheet;b.append(y,n)})}
 async function enablePush(){try{
  if(!pushOK())return info(/iPhone|iPad|iPod/.test(navigator.userAgent)?'En iPhone: toca Compartir > Añadir a pantalla de inicio y abre Chaty desde ahí.':'Tu navegador no admite notificaciones del sistema. Los avisos dentro de la app sí funcionan.');
  const k=await api('vapid');if(!k.key)return info('El servidor no tiene las llaves de notificaciones del sistema. Los avisos dentro de la app funcionan igual.');
  const p=await Notification.requestPermission();if(p!=='granted')return info('Permiso denegado. Actívalo desde los ajustes del navegador para este sitio.');
  await subscribe(k.key);pushOn=true;return true}catch(e){info('No se pudo activar: '+e.message)}}
-if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.chat&&me)openChat(e.data.chat)})}
+function askPush(){let seen;try{seen=localStorage.getItem('cpa')}catch(e){}if(seen||!pushOK()||Notification.permission!=='default')return;const mark=()=>{try{localStorage.setItem('cpa','1')}catch(e){}};
+ sheet('Activar notificaciones',b=>{b.append(mk('div','sub','Así te avisamos de cada mensaje aunque tengas Chaty cerrado.'));const y=mk('button','btn','Activar'),n=mk('button','btn ghost','Ahora no');
+  y.onclick=async()=>{mark();closeSheet();if(await enablePush())snack('Notificaciones activadas')};n.onclick=()=>{mark();closeSheet()};b.append(y,n)})}
+/* ============ APK nativo: Appwrite Push (plugin Capacitor "AppwritePush") ============ */
+const NP=()=>{try{const C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return null;return(C.Plugins&&C.Plugins.AppwritePush)||C.registerPlugin('AppwritePush')}catch(e){return null}};
+let npBound=0;
+async function nativePush(){const P=NP();if(!P||!me)return;
+ try{
+  if(!npBound){npBound=1;
+   P.addListener('notificationOpened',e=>{const d=(e&&e.data)||{};if(d.chat)openChat(d.chat)});   // tap en la notificación → abre ese chat
+   P.addListener('notificationReceived',()=>loadChats());
+   P.addListener('pushError',e=>console.warn('push',e&&e.message))}
+  const st=await P.isSignedIn();
+  if(!st.signedIn||st.userId!=='u'+me.id){const t=await api('ptoken');if(t.err)throw new Error(t.err);await P.signInToken({userId:t.userId,secret:t.secret})}
+  await P.subscribe();
+  await P.setForeground({enabled:pref('cf')});
+ }catch(e){snack('Notificaciones: '+(e&&e.message||e))}}
+if(!API&&'serviceWorker' in navigator&&/^https?:/.test(location.protocol)){navigator.serviceWorker.register('/sw.js').catch(()=>{});navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.chat&&me)openChat(e.data.chat)})}
 
 /* ============ tiempo real (Upstash → SSE) ============ */
-function rt(){try{es&&es.close()}catch(e){}es=new EventSource('/api/stream');
+function rt(){try{es&&es.close()}catch(e){}es=new EventSource(API+'/api/stream'+(TK()?'?t='+encodeURIComponent(TK()):''));
  es.onopen=()=>{live=1;badge();sync()};es.onerror=()=>{live=0;badge()};
  es.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}onEv(d)}}
 function sync(){loadChats();poll()}
@@ -273,8 +299,9 @@ function profile(){sheet('Mi perfil',b=>{
   actBtn('ban','Contactos bloqueados',blockedSheet),
   mk('div','grp','Notificaciones'),swRow('Avisos dentro de la app','Tarjeta arriba cuando llega un mensaje',pref('cb'),v=>setPref('cb',v)),swRow('Sonido','Un sonidito al recibir mensajes',pref('cs'),v=>setPref('cs',v)));
  if(pushOK()){const pr=swRow('Notificaciones del sistema','Aunque tengas la app cerrada (opcional)',pushOn,async v=>{if(v){const ok=await enablePush();if(!ok)pr.querySelector('input').checked=false}else{try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}pushOn=false}catch(e){}}});b.append(pr)}
+ if(NP())b.append(swRow('Mensajes instantáneos','Deja una notificación fija para que los mensajes lleguen al momento con la app cerrada',pref('cf'),async v=>{setPref('cf',v);try{await NP().setForeground({enabled:v})}catch(e){}}));
  const seg=mk('div','seg'),cur0=document.documentElement.dataset.theme;[['dark','moon','Oscuro'],['light','sun','Claro']].forEach(([t,i,l])=>{const x=mk('button',t==cur0?'on':'');x.innerHTML=ic(i,'sm')+l;x.onclick=()=>{theme(t);[...seg.children].forEach(y=>y.classList.toggle('on',y==x))};seg.append(x)});
- const out=actBtn('logout','Cerrar sesión',async()=>{try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);
+ const out=actBtn('logout','Cerrar sesión',async()=>{const NPl=NP();if(NPl){try{await api('apwoff');await NPl.signOut()}catch(e){}}try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);
  b.append(mk('div','grp','Apariencia'),seg,mk('div','grp',''),out)},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
 theme(document.documentElement.dataset.theme);eInit();start();

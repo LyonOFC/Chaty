@@ -14,3 +14,11 @@ Subir a Vercel como siempre (git push).
 Novedades: rediseño completo, "en línea" / "últ. vez", "escribiendo…", visto (✓ ✓✓ ✓✓ azul),
 contactos (agregar, ver, editar nombre, eliminar), bloqueo, grupos (crear sin duplicados, agregar/quitar,
 cambiar nombre, salir), perfil con privacidad, avisos dentro de la página con sonido.
+
+APK CON NOTIFICACIONES (sin Appwrite, sin Android Studio)
+Las notificaciones ya van con Web Push (llaves VAPID en config.js). Para que funcionen con la app CERRADA,
+la APK debe ser una TWA (usa Chrome por dentro), no un WebView simple:
+  1. Despliega en Vercel y entra a https://pwabuilder.com con tu link.
+  2. Package for stores > Android > genera. Anota el "Package ID" y el SHA-256 de la firma.
+  3. Pega esos dos datos en config.js (TWA_PACKAGE y TWA_SHA256), sube a Vercel y reinstala la APK.
+  4. Abre la app, inicia sesión y toca "Activar" cuando pregunte por las notificaciones.

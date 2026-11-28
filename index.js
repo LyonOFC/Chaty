@@ -39,8 +39,9 @@ const checkp = (p, h) => new Promise(ok => { const [s, k] = String(h).split(':')
 const sign = n => n + '.' + crypto.createHmac('sha256', SECRET).update(n).digest('base64url');
 const cookie = n => `ch=${sign(n)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`;
 function sess(req) {
-  const m = /(?:^|;\s*)ch=([^;]+)/.exec(req.headers.cookie || ''); if (!m) return null;
-  const v = decodeURIComponent(m[1]), i = v.lastIndexOf('.'); if (i < 1) return null;
+  const m = /(?:^|;\s*)ch=([^;]+)/.exec(req.headers.cookie || ''), h = /^Bearer\s+(\S+)/i.exec(req.headers.authorization || '');
+  const raw = m ? m[1] : h ? h[1] : (req.query && req.query.t) || ''; if (!raw) return null;   // cookie (web), Bearer o ?t= (APK / SSE)
+  const v = decodeURIComponent(raw), i = v.lastIndexOf('.'); if (i < 1) return null;
   const n = v.slice(0, i), a = Buffer.from(sign(n)), b = Buffer.from(v);
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? n : null;
 }
@@ -61,6 +62,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS chaty_msgs_r ON chaty_msgs(chat,r)',
   'CREATE INDEX IF NOT EXISTS chaty_msgs_i ON chaty_msgs(chat,i)',
   'CREATE TABLE IF NOT EXISTS chaty_hidden(msg INTEGER,user TEXT,PRIMARY KEY(msg,user))',
+  'CREATE TABLE IF NOT EXISTS chaty_apw(user TEXT PRIMARY KEY,created INTEGER)',
   'CREATE TABLE IF NOT EXISTS chaty_push(endpoint TEXT PRIMARY KEY,user TEXT,p256dh TEXT,auth TEXT,created INTEGER)',
   'CREATE INDEX IF NOT EXISTS chaty_push_user ON chaty_push(user)',
   'CREATE TABLE IF NOT EXISTS chaty_contacts(owner TEXT,target TEXT,created INTEGER,PRIMARY KEY(owner,target))',
@@ -126,6 +128,25 @@ async function notify(id, from, x) {
   }));
 }
 
+/* ---------- Appwrite Push (APK nativo) ---------- */
+/* El usuario de Appwrite = 'u' + número de Chaty. La API key se queda aquí, en el servidor. */
+async function AW(method, p, body) {
+  const r = await fetch(cfg.AW_ENDPOINT + p, { method, headers: { 'Content-Type': 'application/json', 'X-Appwrite-Project': cfg.AW_PROJECT, 'X-Appwrite-Key': cfg.AW_KEY }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.message || ('Appwrite ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+async function awNotify(id, from, x) {
+  const rows = await q(`SELECT a.user,u.name sname,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
+    FROM chaty_apw a JOIN chaty_members m ON m.chat=? AND m.user=a.user JOIN chaty_users u ON u.id=? JOIN chaty_chats c ON c.id=? WHERE a.user<>?`, [from, id, from, id, from]);
+  const body = x.length > 120 ? x.slice(0, 117) + '…' : x;
+  await Promise.allSettled(rows.map(r => {
+    const who = r.al || r.sname, g = r.ctype === 'g';
+    return AW('POST', '/messaging/messages/push', { messageId: 'unique()', title: g ? r.cname : who, body: g ? who + ': ' + body : body, users: ['u' + r.user], data: { chat: id }, tag: id, priority: 'high' })
+      .catch(e => console.error('appwrite push', r.user, e.message));
+  }));
+}
+
 /* ---------- acciones ---------- */
 async function act(a, b, me) {
   if (a === 'countries') return Object.entries(C).map(([code, c]) => ({ code, name: c[0], dial: c[1], flag: c[3] }));
@@ -150,12 +171,12 @@ async function act(a, b, me) {
     const pic = photo(b.photo);
     if ((await q('SELECT 1 FROM chaty_users WHERE id=?', [n])).length) throw new E('Ese número ya está ocupado');
     await q('INSERT INTO chaty_users(id,name,pass,photo,pv,created,seen) VALUES(?,?,?,?,?,?,?)', [n, name, await hashp(p), pic, pic ? now() : null, now(), now()]);
-    return { ok: 1, $cookie: cookie(n) };
+    return { ok: 1, $cookie: cookie(n), token: sign(n) };
   }
   if (a === 'login') {
     const n = norm(b.number), u = (await q('SELECT pass FROM chaty_users WHERE id=?', [n]))[0];
     if (!u || !(await checkp(String(b.pass || ''), u.pass))) throw new E('Número o contraseña incorrectos');
-    return { ok: 1, $cookie: cookie(n) };
+    return { ok: 1, $cookie: cookie(n), token: sign(n) };
   }
   if (a === 'logout') return { ok: 1, $cookie: 'ch=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0' };
   if (!me) throw new E('auth', 401);
@@ -399,6 +420,7 @@ async function act(a, b, me) {
       if (to.length) {
         waitUntil(pub(to, { t: 'm', c: id }));
         waitUntil(notify(id, me, x).catch(e => console.error('push', e && e.message)));
+        waitUntil(awNotify(id, me, x).catch(e => console.error('appwrite', e && e.message)));
       }
       return { ok: 1, msg: o };
     }
@@ -436,6 +458,17 @@ async function act(a, b, me) {
       }
       return { ok: 1 };
     }
+    case 'ptoken': {   // el APK pide un token para abrir su sesión nativa en Appwrite
+      const uid = 'u' + me, u = (await q('SELECT name FROM chaty_users WHERE id=?', [me]))[0];
+      if (!u) throw new E('auth', 401);
+      try { await AW('POST', '/users', { userId: uid, name: u.name }); } catch (e) { if (e.status !== 409) throw new E('Appwrite: ' + e.message, 502); }
+      let t; try { t = await AW('POST', '/users/' + uid + '/tokens', { length: 64, expire: 300 }); } catch (e) { throw new E('Appwrite: ' + e.message, 502); }
+      await q('INSERT OR IGNORE INTO chaty_apw(user,created) VALUES(?,?)', [me, now()]);
+      return { userId: uid, secret: t.secret };
+    }
+    case 'apwoff':
+      await q('DELETE FROM chaty_apw WHERE user=?', [me]);
+      return { ok: 1 };
     case 'push': {
       const s = b.sub || {};
       if (!s.endpoint || !s.keys || !s.keys.p256dh || !s.keys.auth) throw new E('Suscripción inválida');
@@ -452,6 +485,14 @@ async function act(a, b, me) {
 /* ---------- servidor ---------- */
 const app = express();
 app.disable('x-powered-by');
+/* CORS: permite que la app dentro del APK (archivos locales) hable con este servidor. Se autentica con token, no con cookies. */
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/p/')) {
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Max-Age': '86400' });
+    if (req.method === 'OPTIONS') return res.status(204).end();
+  }
+  next();
+});
 
 app.post('/api', express.json({ limit: '1mb' }), async (req, res) => {
   try {
@@ -492,6 +533,15 @@ app.get('/api/stream', async (req, res) => {
   to = setTimeout(end, STREAM_MS);
   init().then(() => q('UPDATE chaty_users SET seen=? WHERE id=?', [now(), me])).catch(() => {});
 });
+/* Digital Asset Links: une la APK (TWA) con este sitio para que abra sin barra del navegador */
+app.get('/.well-known/assetlinks.json', (req, res) => res.json(cfg.TWA_PACKAGE && cfg.TWA_SHA256 ? [{
+  relation: ['delegate_permission/common.handle_all_urls'],
+  target: { namespace: 'android_app', package_name: cfg.TWA_PACKAGE, sha256_cert_fingerprints: cfg.TWA_SHA256.split(',').map(x => x.trim()) }
+}] : []));
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const ok = cfg.TWA_PACKAGE && cfg.TWA_SHA256;
+  res.json(ok ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: cfg.TWA_PACKAGE, sha256_cert_fingerprints: [].concat(cfg.TWA_SHA256) } }] : []);
+});
 app.get('/api', (req, res) => res.json({ ok: 1, db: !!cfg.TURSO_TOKEN, push: !!vapidPub() }));
 
 app.get('/p/:id', async (req, res) => {
@@ -522,4 +572,5 @@ app.get(Object.keys(FILES), (req, res) => {
 
 module.exports = app;
 app._act = act;
+app._sess = sess;
 if (require.main === module) app.listen(process.env.PORT || 3000);

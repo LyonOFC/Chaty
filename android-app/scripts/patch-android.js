@@ -50,6 +50,28 @@ fs.copyFileSync(
   path.join(drawableDir, 'ic_notification.xml')
 );
 
+// 1b. Icono de la app (el que mandó el usuario) + colores de las barras del sistema.
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const f of fs.readdirSync(from, { withFileTypes: true })) {
+    const a = path.join(from, f.name), b = path.join(to, f.name);
+    f.isDirectory() ? copyDir(a, b) : fs.copyFileSync(a, b);
+  }
+}
+const resSource = path.join(N, 'res');
+if (!fs.existsSync(resSource)) die('No existe ' + resSource);
+copyDir(resSource, path.join(A, 'app/src/main/res'));
+
+const stylesPath = path.join(A, 'app/src/main/res/values/styles.xml');
+if (fs.existsSync(stylesPath)) {
+  let styles = fs.readFileSync(stylesPath, 'utf8');
+  if (!styles.includes('chaty_bars')) {
+    styles = styles.replace(/(<style name="AppTheme\.NoActionBar"[^>]*>)/,
+      '$1\n        <!-- chaty_bars -->\n        <item name="android:windowBackground">#14131e</item>\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>');
+    fs.writeFileSync(stylesPath, styles);
+  }
+}
+
 // 2. Configurar AndroidManifest.
 const manifestPath = path.join(A, 'app/src/main/AndroidManifest.xml');
 let manifest = read(manifestPath);

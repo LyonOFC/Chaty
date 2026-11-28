@@ -19,7 +19,7 @@ function write(file, content) {
   fs.writeFileSync(file, content);
 }
 
-// 1. Copiar plugin nativo y recursos
+// 1. Copiar plugin nativo y recursos.
 const javaDir = path.join(A, 'app/src/main/java/com/chaty/app');
 
 if (!fs.existsSync(javaDir)) die('No existe ' + javaDir);
@@ -33,12 +33,15 @@ for (const name of ['AppwritePushPlugin.kt', 'MainActivity.java']) {
 const drawableDir = path.join(A, 'app/src/main/res/drawable');
 fs.mkdirSync(drawableDir, { recursive: true });
 
+const iconSource = path.join(N, 'ic_notification.xml');
+if (!fs.existsSync(iconSource)) die('No existe ' + iconSource);
+
 fs.copyFileSync(
-  path.join(N, 'ic_notification.xml'),
+  iconSource,
   path.join(drawableDir, 'ic_notification.xml')
 );
 
-// 2. AndroidManifest
+// 2. Configurar AndroidManifest.
 const manifestPath = path.join(A, 'app/src/main/AndroidManifest.xml');
 let manifest = read(manifestPath);
 
@@ -70,93 +73,35 @@ for (const permission of permissions) {
 
 write(manifestPath, manifest);
 
-// 3. SDK Android
+// 3. Configurar Android API 37.
 const variablesPath = path.join(A, 'variables.gradle');
 let variables = read(variablesPath);
 
-function setGradleVariable(source, name, value) {
-  const expression = new RegExp('(' + name + '\\s*=\\s*)\\d+');
+function setNumber(source, name, value) {
+  const re = new RegExp('(' + name + '\\s*=\\s*)\\d+');
 
-  if (!expression.test(source)) {
+  if (!re.test(source)) {
     die('No encontré ' + name + ' en variables.gradle');
   }
 
-  return source.replace(expression, '$1' + value);
+  return source.replace(re, '$1' + value);
 }
 
-variables = setGradleVariable(variables, 'compileSdkVersion', 36);
-variables = setGradleVariable(variables, 'minSdkVersion', 24);
-variables = setGradleVariable(variables, 'targetSdkVersion', 34);
+variables = setNumber(variables, 'minSdkVersion', 26);
+variables = setNumber(variables, 'compileSdkVersion', 37);
+variables = setNumber(variables, 'targetSdkVersion', 37);
 
 write(variablesPath, variables);
 
-// 4. Gradle y Kotlin
-const rootGradlePath = path.join(A, 'build.gradle');
-let rootGradle = read(rootGradlePath);
-
-if (!rootGradle.includes('org.jetbrains.kotlin:kotlin-gradle-plugin')) {
-  const androidClasspath =
-    /(\n\s*)classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]+['"]/;
-
-  if (!androidClasspath.test(rootGradle)) {
-    die('No encontré el classpath de Android Gradle Plugin');
-  }
-
-  rootGradle = rootGradle.replace(
-    androidClasspath,
-    (match, indent) =>
-      indent + "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'" +
-      indent + "classpath 'com.android.tools.build:gradle:8.10.1'"
-  );
-} else {
-  rootGradle = rootGradle.replace(
-    /com\.android\.tools\.build:gradle:[^'"]+/,
-    'com.android.tools.build:gradle:8.10.1'
-  );
-
-  rootGradle = rootGradle.replace(
-    /org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^'"]+/,
-    'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'
-  );
-}
-
-write(rootGradlePath, rootGradle);
-
-// 5. Gradle Wrapper
-const wrapperPath = path.join(
-  A,
-  'gradle/wrapper/gradle-wrapper.properties'
-);
-
-let wrapper = read(wrapperPath);
-
-if (!/distributionUrl=.*gradle-8\.11\.1-(?:all|bin)\.zip/.test(wrapper)) {
-  if (!/distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/.test(wrapper)) {
-    die('No encontré distributionUrl');
-  }
-
-  wrapper = wrapper.replace(
-    /gradle-[0-9.]+-(?:all|bin)\.zip/,
-    'gradle-8.11.1-bin.zip'
-  );
-
-  write(wrapperPath, wrapper);
-}
-
-// 6. Appwrite SDK
+// 4. Appwrite SDK.
+// AGP 9 incorpora Kotlin. No instalar el plugin Kotlin por separado.
 const appGradlePath = path.join(A, 'app/build.gradle');
 let appGradle = read(appGradlePath);
 
-if (!appGradle.includes("apply plugin: 'kotlin-android'")) {
-  if (!appGradle.includes("apply plugin: 'com.android.application'")) {
-    die('No encontré el plugin Android application');
-  }
-
-  appGradle = appGradle.replace(
-    "apply plugin: 'com.android.application'",
-    "apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'"
-  );
-}
+appGradle = appGradle.replace(
+  /^\s*apply plugin: ['"]kotlin-android['"]\s*\n/gm,
+  ''
+);
 
 if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
   appGradle = appGradle.replace(
@@ -176,9 +121,10 @@ if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
 
 write(appGradlePath, appGradle);
 
+// No modificar AGP ni Gradle Wrapper.
+// Capacitor 9 genera sus versiones oficiales.
 console.log('✅ Parche Android aplicado');
-console.log('✅ Appwrite SDK: 30.0.0');
-console.log('✅ Android API: 36');
-console.log('✅ AGP: 8.10.1');
-console.log('✅ Gradle: 8.11.1');
-console.log('✅ Kotlin: 2.2.0');
+console.log('✅ Capacitor 9.0.0-rc.1');
+console.log('✅ Appwrite SDK 30.0.0');
+console.log('✅ Android API 37');
+console.log('✅ minSdk 26');

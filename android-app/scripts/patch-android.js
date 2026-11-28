@@ -22,19 +22,25 @@ if (!m.includes('io.appwrite.push.notification_icon')) {
   fs.writeFileSync(mp, m);
 }
 
-// 3) minSdk 24 (lo pide el SDK de Appwrite) y targetSdk 34 (evita que Android 15 meta la app debajo de la barra de estado)
+// 3) minSdk 24 (lo pide Appwrite), compileSdk 36 (lo piden las librerías nuevas) y targetSdk 34
 const vp = path.join(A, 'variables.gradle'); let v = rd(vp);
-v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24').replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 34');
+v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24').replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 36').replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 34');
 fs.writeFileSync(vp, v);
 
-// 4) Kotlin en el build raíz
+// 3b) Gradle 8.11.1 (mínimo que pide el plugin de Android 8.9.1)
+const wp = path.join(A, 'gradle/wrapper/gradle-wrapper.properties'); let w = rd(wp);
+w = w.replace(/gradle-[0-9.]+-(all|bin)\.zip/, 'gradle-8.11.1-$1.zip');
+fs.writeFileSync(wp, w);
+
+// 4) Kotlin en el build raíz + plugin de Android 8.9.1
 const bp = path.join(A, 'build.gradle'); let b = rd(bp);
+b = b.replace(/(com\.android\.tools\.build:gradle:)[0-9.]+/, (m, p) => p + '8.9.1');
 if (!b.includes('kotlin-gradle-plugin')) {
   const re = /(\n\s*)classpath\s+['"]com\.android\.tools\.build:gradle:/;
   if (!re.test(b)) die('no encontré la línea de com.android.tools.build en android/build.gradle');
   b = b.replace(re, "$1classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'$1classpath 'com.android.tools.build:gradle:");
-  fs.writeFileSync(bp, b);
 }
+fs.writeFileSync(bp, b);
 
 // 5) Módulo app: Kotlin + SDK de Appwrite + corrutinas
 const ap = path.join(A, 'app/build.gradle'); let a = rd(ap);

@@ -22,3 +22,10 @@ la APK debe ser una TWA (usa Chrome por dentro), no un WebView simple:
   2. Package for stores > Android > genera. Anota el "Package ID" y el SHA-256 de la firma.
   3. Pega esos dos datos en config.js (TWA_PACKAGE y TWA_SHA256), sube a Vercel y reinstala la APK.
   4. Abre la app, inicia sesión y toca "Activar" cuando pregunte por las notificaciones.
+
+
+CAMBIOS RECIENTES (APK)
+- Icono nuevo de la app (android-app/native/res) y el APK sale con nombre "Chaty.apk" (descarga el artefacto "Chaty" en GitHub > Actions).
+- La franja de la barra de estado (hora/batería) ahora toma el color del tema (oscuro/claro) y los iconos se ven bien.
+- Permiso de notificaciones: al iniciar sesión aparece una pantallita "Activar notificaciones" que lleva a los ajustes del teléfono; en Mi perfil hay un botón para activarlo o abrir los ajustes.
+- Las notificaciones llevan el nombre del contacto y su foto; en grupos, el nombre y la foto del grupo (los grupos ahora pueden tener foto).

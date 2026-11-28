@@ -144,17 +144,41 @@ async function AW(method, p, body) {
   return j;
 }
 async function awNotify(id, from, x) {
-  const rows = await q(`SELECT a.user,u.name sname,u.pv spv,c.pv cpv,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
+  const rows = await q(`SELECT a.user,u.name sname,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
     FROM chaty_apw a JOIN chaty_members m ON m.chat=? AND m.user=a.user JOIN chaty_users u ON u.id=? JOIN chaty_chats c ON c.id=? WHERE a.user<>?`, [from, id, from, id, from]);
-  const body = x.length > 120 ? x.slice(0, 117) + '…' : x;
-  await Promise.allSettled(rows.map(r => {
-    const who = r.al || r.sname, g = r.ctype === 'g';
-    /* como WhatsApp: chat directo → nombre y foto de quien escribe; grupo → nombre y foto del grupo (el remitente va en el texto) */
-    const pic = g ? gph(id, r.cpv) : ph(from, r.spv);
-    const msg = { messageId: 'unique()', title: g ? r.cname : who, body: g ? who + ': ' + body : body, users: ['u' + r.user], data: { chat: id }, tag: id, priority: 'high' };
-    if (pic) msg.image = BASE() + pic;
-    return AW('POST', '/messaging/messages/push', msg)
-      .catch(e => console.error('appwrite push', r.user, e.message));
+  const body = String(x || '').length > 120 ? String(x).slice(0, 117) + '…' : String(x || '');
+
+  // Enviar por separado para que un fallo con un destinatario no oculte los demás.
+  await Promise.all(rows.map(async r => {
+    const who = r.al || r.sname || 'Nuevo mensaje';
+    const group = r.ctype === 'g';
+    const msg = {
+      // Appwrite necesita un ID real; la cadena literal 'unique()' no es un ID válido.
+      messageId: crypto.randomUUID(),
+      title: group ? (r.cname || 'Nuevo mensaje de grupo') : who,
+      body: group ? who + ': ' + body : body,
+      users: ['u' + r.user],
+      data: { chat: String(id) },
+      tag: String(id),
+      priority: 'high'
+    };
+
+    // No enviar aquí BASE()+/p/... ni BASE()+/g/... como image.
+    // Appwrite espera un archivo de Storage con formato BUCKET_ID:FILE_ID.
+    // Se añade la imagen cuando Chaty tenga esos IDs de Storage disponibles.
+    try {
+      const result = await AW('POST', '/messaging/messages/push', msg);
+      console.log('Appwrite push aceptado:', r.user, result.$id || msg.messageId);
+      return { user: r.user, ok: true };
+    } catch (e) {
+      console.error('Appwrite push FALLÓ:', JSON.stringify({
+        user: r.user,
+        status: e.status || null,
+        type: e.type || null,
+        message: e.message || String(e)
+      }));
+      return { user: r.user, ok: false, error: e.message || String(e) };
+    }
   }));
 }
 

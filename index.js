@@ -30,6 +30,8 @@ const now = () => Math.floor(Date.now() / 1000);
 const norm = n => String(n || '').replace(/\D/g, '');
 const IN = a => a.map(() => '?').join();
 const ph = (id, pv) => pv ? `/p/${id}?v=${pv}` : null;
+const gph = (id, pv) => pv ? `/g/${id}?v=${pv}` : null;
+const BASE = () => String(cfg.PUBLIC_URL || 'https://chaty-weld.vercel.app').replace(/\/$/, '');
 const REV = "(SELECT v FROM chaty_meta WHERE k='rev')";
 const BUMP = { sql: "UPDATE chaty_meta SET v=v+1 WHERE k='rev'", args: [] };
 const MEMBER = 'EXISTS(SELECT 1 FROM chaty_members WHERE chat=? AND user=?)';
@@ -79,8 +81,13 @@ const MIG = [
   'ALTER TABLE chaty_msgs ADD COLUMN bl INTEGER DEFAULT 0'
 ];
 let ready;
+const MIG3 = ['ALTER TABLE chaty_chats ADD COLUMN photo TEXT', 'ALTER TABLE chaty_chats ADD COLUMN pv INTEGER'];
 const init = () => ready || (ready = (async () => {
   await db.batch(SCHEMA, 'write');
+  if (!(await q("SELECT 1 FROM chaty_meta WHERE k='mig3'")).length) {
+    for (const m of MIG3) { try { await db.execute(m); } catch (e) { /* la columna ya existe */ } }
+    await db.execute("INSERT OR IGNORE INTO chaty_meta(k,v) VALUES('mig3',1)");
+  }
   if ((await q("SELECT 1 FROM chaty_meta WHERE k='mig2'")).length) return;
   for (const m of MIG) { try { await db.execute(m); } catch (e) { /* la columna ya existe */ } }
   await db.batch([
@@ -137,12 +144,16 @@ async function AW(method, p, body) {
   return j;
 }
 async function awNotify(id, from, x) {
-  const rows = await q(`SELECT a.user,u.name sname,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
+  const rows = await q(`SELECT a.user,u.name sname,u.pv spv,c.pv cpv,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
     FROM chaty_apw a JOIN chaty_members m ON m.chat=? AND m.user=a.user JOIN chaty_users u ON u.id=? JOIN chaty_chats c ON c.id=? WHERE a.user<>?`, [from, id, from, id, from]);
   const body = x.length > 120 ? x.slice(0, 117) + '…' : x;
   await Promise.allSettled(rows.map(r => {
     const who = r.al || r.sname, g = r.ctype === 'g';
-    return AW('POST', '/messaging/messages/push', { messageId: 'unique()', title: g ? r.cname : who, body: g ? who + ': ' + body : body, users: ['u' + r.user], data: { chat: id }, tag: id, priority: 'high' })
+    /* como WhatsApp: chat directo → nombre y foto de quien escribe; grupo → nombre y foto del grupo (el remitente va en el texto) */
+    const pic = g ? gph(id, r.cpv) : ph(from, r.spv);
+    const msg = { messageId: 'unique()', title: g ? r.cname : who, body: g ? who + ': ' + body : body, users: ['u' + r.user], data: { chat: id }, tag: id, priority: 'high' };
+    if (pic) msg.image = BASE() + pic;
+    return AW('POST', '/messaging/messages/push', msg)
       .catch(e => console.error('appwrite push', r.user, e.message));
   }));
 }
@@ -260,7 +271,7 @@ async function act(a, b, me) {
       const [R, dl] = await Promise.all([db.batch([
         { sql: `SELECT c.id,c.type,c.name,c.created,c.n,c.un,m.f lf,m.x lx,m.t lt,m.d ld,
             COALESCE((SELECT alias FROM chaty_alias a WHERE a.owner=? AND a.target=m.f),(SELECT name FROM chaty_users u WHERE u.id=m.f)) lfn
-          FROM (SELECT c0.id,c0.type,c0.name,c0.created,
+          FROM (SELECT c0.id,c0.type,c0.name,c0.created,c0.pv,
               (SELECT COUNT(*) FROM chaty_members x WHERE x.chat=c0.id) n,
               (SELECT m.i FROM chaty_msgs m WHERE m.chat=c0.id AND (m.bl=0 OR m.f=?) AND NOT EXISTS(SELECT 1 FROM chaty_hidden h WHERE h.msg=m.i AND h.user=?) ORDER BY m.i DESC LIMIT 1) li,
               (SELECT COUNT(*) FROM chaty_msgs m WHERE m.chat=c0.id AND m.i>mb.rd AND m.f<>? AND m.f<>'sys' AND m.bl=0 AND m.d=0 AND NOT EXISTS(SELECT 1 FROM chaty_hidden h WHERE h.msg=m.i AND h.user=?)) un
@@ -280,7 +291,7 @@ async function act(a, b, me) {
         if (c.type === 'p') {
           const p = P[c.id] || {}; v.name = p.al || p.name || ''; v.photo = ph(p.id, p.pv); v.num = p.id;
           v.on = !!(p.ps && p.mps && !p.blk && t - p.seen < ONLINE); v.blk = !!p.blk;
-        } else { v.name = c.name; v.photo = null; v.count = c.n; }
+        } else { v.name = c.name; v.photo = gph(c.id, c.pv); v.count = c.n; }
         return v;
       });
       return out.sort((x, y) => y.ts - x.ts);
@@ -306,9 +317,10 @@ async function act(a, b, me) {
       const us = await q(`SELECT id,name FROM chaty_users WHERE id IN (${IN(want)})`, want);
       if (us.length < 2) throw new E('Elige al menos un contacto');
       const mine = us.find(u => u.id === me);
+      const gpic = b.photo ? photo(b.photo) : null;
       try {
         await db.batch([
-          { sql: "INSERT INTO chaty_chats(id,type,name,admin,created) VALUES(?,'g',?,?,?)", args: [id, name, me, now()] },
+          { sql: "INSERT INTO chaty_chats(id,type,name,admin,created,photo,pv) VALUES(?,'g',?,?,?,?,?)", args: [id, name, me, now(), gpic, gpic ? now() : null] },
           ...us.map(u => ({ sql: 'INSERT INTO chaty_members(chat,user) VALUES(?,?)', args: [id, u.id] })),
           ...sys(id, `${mine.name} creó el grupo "${name}"`)], 'write');
       } catch (e) { if ((await q('SELECT 1 FROM chaty_chats WHERE id=?', [id])).length) return { id }; throw e; }
@@ -348,7 +360,8 @@ async function act(a, b, me) {
       if (!g) throw new E('Grupo no encontrado', 404);
       if (g.admin !== me) throw new E('Solo el admin puede cambiar el nombre', 403);
       if (!name || name.length > 30) throw new E('Ponle nombre al grupo');
-      await q('UPDATE chaty_chats SET name=? WHERE id=?', [name, id]);
+      if (b.photo) await q('UPDATE chaty_chats SET name=?,photo=?,pv=? WHERE id=?', [name, photo(b.photo), now(), id]);
+      else await q('UPDATE chaty_chats SET name=? WHERE id=?', [name, id]);
       waitUntil(fan(id, me, { t: 'c' }).catch(() => {}));
       return { ok: 1 };
     }
@@ -365,7 +378,7 @@ async function act(a, b, me) {
         { sql: 'SELECT m.user,m.rd,m.dl,u.rr,u.ps,u.seen FROM chaty_members m JOIN chaty_users u ON u.id=m.user WHERE m.chat=?', args: [id] },
         { sql: 'SELECT owner,target FROM chaty_blocks WHERE (owner=? AND target IN (SELECT user FROM chaty_members WHERE chat=?)) OR (target=? AND owner IN (SELECT user FROM chaty_members WHERE chat=?))', args: [me, id, me, id] }];
       if (first) st.push(
-        { sql: 'SELECT id,type,name,admin,created FROM chaty_chats WHERE id=?', args: [id] },
+        { sql: 'SELECT id,type,name,admin,created,pv FROM chaty_chats WHERE id=?', args: [id] },
         { sql: `SELECT u.id,u.name,u.pv,u.bio,(SELECT alias FROM chaty_alias a WHERE a.owner=? AND a.target=u.id) al,
             EXISTS(SELECT 1 FROM chaty_contacts c WHERE c.owner=? AND c.target=u.id) ct FROM chaty_members m JOIN chaty_users u ON u.id=m.user WHERE m.chat=?`, args: [me, me, id] });
       const R = (await db.batch(st, 'read')).map(r => r.rows);
@@ -389,7 +402,7 @@ async function act(a, b, me) {
           const p = mem.find(u => u.id !== me) || mem[0], o = oth[0];
           r.info = { id, type: 'p', name: users[p.id].name, photo: users[p.id].photo, num: p.id, bio: users[p.id].bio, contact: users[p.id].contact };
           r.pres = (my.ps !== 0 && o && o.ps !== 0 && !iBlock && !blockedMe) ? { on: now() - o.seen < ONLINE, seen: o.seen || 0 } : null;
-        } else r.info = { id, type: 'g', name: ch.name, photo: null, count: mem.length, members: mem.map(u => ({ ...users[u.id], admin: u.id === ch.admin })), created: ch.created, admin: ch.admin };
+        } else r.info = { id, type: 'g', name: ch.name, photo: gph(id, ch.pv), count: mem.length, members: mem.map(u => ({ ...users[u.id], admin: u.id === ch.admin })), created: ch.created, admin: ch.admin };
         r.users = users;
       } else if (oth.length === 1) {
         const o = oth[0]; r.pres = (my.ps !== 0 && o.ps !== 0 && !iBlock && !blockedMe) ? { on: now() - o.seen < ONLINE, seen: o.seen || 0 } : null;
@@ -548,6 +561,16 @@ app.get('/p/:id', async (req, res) => {
   try {
     await init();
     const r = (await q('SELECT photo FROM chaty_users WHERE id=?', [norm(req.params.id)]))[0];
+    const m = r && /^data:(image\/\w+);base64,(.+)$/.exec(r.photo || '');
+    if (!m) return res.status(404).end();
+    res.set({ 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable' }).send(Buffer.from(m[2], 'base64'));
+  } catch (e) { res.status(500).end(); }
+});
+
+app.get('/g/:id', async (req, res) => {
+  try {
+    await init();
+    const r = (await q('SELECT photo FROM chaty_chats WHERE id=?', [String(req.params.id)]))[0];
     const m = r && /^data:(image\/\w+);base64,(.+)$/.exec(r.photo || '');
     if (!m) return res.status(404).end();
     res.set({ 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable' }).send(Buffer.from(m[2], 'base64'));

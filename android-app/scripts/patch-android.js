@@ -1,174 +1,184 @@
 
-// Se ejecuta DESPUÉS de "npx cap add android"
 const fs = require('fs');
 const path = require('path');
 
 const A = path.join(__dirname, '..', 'android');
 const N = path.join(__dirname, '..', 'native');
 
-const die = m => {
-  console.error('\n❌ PARCHE FALLÓ: ' + m + '\n');
+function die(message) {
+  console.error('\n❌ PARCHE FALLÓ: ' + message + '\n');
   process.exit(1);
-};
-
-const rd = p => {
-  if (!fs.existsSync(p)) die('No existe ' + p);
-  return fs.readFileSync(p, 'utf8');
-};
-
-// 1) Copiar plugin, MainActivity e icono
-const java = path.join(A, 'app/src/main/java/com/chaty/app');
-
-if (!fs.existsSync(java)) {
-  die('No existe ' + java + ' (¿cambió el appId?)');
 }
 
-fs.copyFileSync(
-  path.join(N, 'AppwritePushPlugin.kt'),
-  path.join(java, 'AppwritePushPlugin.kt')
-);
+function read(file) {
+  if (!fs.existsSync(file)) die('No existe ' + file);
+  return fs.readFileSync(file, 'utf8');
+}
 
-fs.copyFileSync(
-  path.join(N, 'MainActivity.java'),
-  path.join(java, 'MainActivity.java')
-);
+function write(file, content) {
+  fs.writeFileSync(file, content);
+}
 
-const dr = path.join(A, 'app/src/main/res/drawable');
-fs.mkdirSync(dr, { recursive: true });
+// 1. Copiar plugin nativo y recursos
+const javaDir = path.join(A, 'app/src/main/java/com/chaty/app');
+
+if (!fs.existsSync(javaDir)) die('No existe ' + javaDir);
+
+for (const name of ['AppwritePushPlugin.kt', 'MainActivity.java']) {
+  const source = path.join(N, name);
+  if (!fs.existsSync(source)) die('No existe ' + source);
+  fs.copyFileSync(source, path.join(javaDir, name));
+}
+
+const drawableDir = path.join(A, 'app/src/main/res/drawable');
+fs.mkdirSync(drawableDir, { recursive: true });
 
 fs.copyFileSync(
   path.join(N, 'ic_notification.xml'),
-  path.join(dr, 'ic_notification.xml')
+  path.join(drawableDir, 'ic_notification.xml')
 );
 
-// 2) AndroidManifest: icono y permisos
-const mp = path.join(A, 'app/src/main/AndroidManifest.xml');
-let m = rd(mp);
+// 2. AndroidManifest
+const manifestPath = path.join(A, 'app/src/main/AndroidManifest.xml');
+let manifest = read(manifestPath);
 
-if (!m.includes('io.appwrite.push.notification_icon')) {
-  m = m.replace(
+if (!manifest.includes('io.appwrite.push.notification_icon')) {
+  manifest = manifest.replace(
     '</application>',
-    '    <meta-data android:name="io.appwrite.push.notification_icon" android:resource="@drawable/ic_notification" />\n    </application>'
+    '    <meta-data android:name="io.appwrite.push.notification_icon" android:resource="@drawable/ic_notification" />\n  </application>'
   );
 }
 
-const perms = [
+const permissions = [
   'POST_NOTIFICATIONS',
   'FOREGROUND_SERVICE',
   'FOREGROUND_SERVICE_REMOTE_MESSAGING',
   'SCHEDULE_EXACT_ALARM',
   'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'
-]
-.filter(p => !m.includes('android.permission.' + p + '"'))
-.map(p => `    <uses-permission android:name="android.permission.${p}" />`)
-.join('\n');
+];
 
-m = m.replace('</manifest>', perms + '\n</manifest>');
-fs.writeFileSync(mp, m);
+for (const permission of permissions) {
+  const tag = 'android.permission.' + permission;
 
-// 3) SDK: compile 36, min 24, target 34
-const vp = path.join(A, 'variables.gradle');
-let v = rd(vp);
-
-v = v.replace(
-  /compileSdkVersion\s*=\s*\d+/,
-  'compileSdkVersion = 36'
-);
-
-v = v.replace(
-  /minSdkVersion\s*=\s*\d+/,
-  'minSdkVersion = 24'
-);
-
-v = v.replace(
-  /targetSdkVersion\s*=\s*\d+/,
-  'targetSdkVersion = 34'
-);
-
-if (!/compileSdkVersion\s*=\s*36/.test(v)) {
-  die('No se pudo actualizar compileSdkVersion a 36');
+  if (!manifest.includes(tag)) {
+    manifest = manifest.replace(
+      '</manifest>',
+      '  <uses-permission android:name="' + tag + '" />\n</manifest>'
+    );
+  }
 }
 
-fs.writeFileSync(vp, v);
+write(manifestPath, manifest);
 
-// 4) Kotlin + Android Gradle Plugin 8.10.1
-const bp = path.join(A, 'build.gradle');
-let b = rd(bp);
+// 3. SDK Android
+const variablesPath = path.join(A, 'variables.gradle');
+let variables = read(variablesPath);
 
-if (!b.includes('kotlin-gradle-plugin')) {
-  const re = /(\n\s*)classpath\s+['"]com\.android\.tools\.build:gradle:/;
+function setGradleVariable(source, name, value) {
+  const expression = new RegExp('(' + name + '\\s*=\\s*)\\d+');
 
-  if (!re.test(b)) {
-    die('No encontré la línea de Android Gradle Plugin');
+  if (!expression.test(source)) {
+    die('No encontré ' + name + ' en variables.gradle');
   }
 
-  b = b.replace(
-    re,
-    "$1classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'$1classpath 'com.android.tools.build:gradle:"
+  return source.replace(expression, '$1' + value);
+}
+
+variables = setGradleVariable(variables, 'compileSdkVersion', 36);
+variables = setGradleVariable(variables, 'minSdkVersion', 24);
+variables = setGradleVariable(variables, 'targetSdkVersion', 34);
+
+write(variablesPath, variables);
+
+// 4. Gradle y Kotlin
+const rootGradlePath = path.join(A, 'build.gradle');
+let rootGradle = read(rootGradlePath);
+
+if (!rootGradle.includes('org.jetbrains.kotlin:kotlin-gradle-plugin')) {
+  const androidClasspath =
+    /(\n\s*)classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]+['"]/;
+
+  if (!androidClasspath.test(rootGradle)) {
+    die('No encontré el classpath de Android Gradle Plugin');
+  }
+
+  rootGradle = rootGradle.replace(
+    androidClasspath,
+    (match, indent) =>
+      indent + "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'" +
+      indent + "classpath 'com.android.tools.build:gradle:8.10.1'"
+  );
+} else {
+  rootGradle = rootGradle.replace(
+    /com\.android\.tools\.build:gradle:[^'"]+/,
+    'com.android.tools.build:gradle:8.10.1'
+  );
+
+  rootGradle = rootGradle.replace(
+    /org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^'"]+/,
+    'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'
   );
 }
 
-const agp = /com\.android\.tools\.build:gradle:[0-9.]+/;
+write(rootGradlePath, rootGradle);
 
-if (!agp.test(b)) {
-  die('No encontré la versión de Android Gradle Plugin');
-}
-
-b = b.replace(
-  agp,
-  'com.android.tools.build:gradle:8.10.1'
+// 5. Gradle Wrapper
+const wrapperPath = path.join(
+  A,
+  'gradle/wrapper/gradle-wrapper.properties'
 );
 
-fs.writeFileSync(bp, b);
+let wrapper = read(wrapperPath);
 
-// 5) Gradle Wrapper 8.11.1
-const wp = path.join(A, 'gradle/wrapper/gradle-wrapper.properties');
-let w = rd(wp);
-
-if (!/gradle-8\.11\.1-(?:all|bin)\.zip/.test(w)) {
-  if (!/distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/.test(w)) {
-    die('No encontré distributionUrl en gradle-wrapper.properties');
+if (!/distributionUrl=.*gradle-8\.11\.1-(?:all|bin)\.zip/.test(wrapper)) {
+  if (!/distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip/.test(wrapper)) {
+    die('No encontré distributionUrl');
   }
 
-  w = w.replace(
+  wrapper = wrapper.replace(
     /gradle-[0-9.]+-(?:all|bin)\.zip/,
     'gradle-8.11.1-bin.zip'
   );
 
-  fs.writeFileSync(wp, w);
+  write(wrapperPath, wrapper);
 }
 
-// 6) Módulo app
-const ap = path.join(A, 'app/build.gradle');
-let a = rd(ap);
+// 6. Appwrite SDK
+const appGradlePath = path.join(A, 'app/build.gradle');
+let appGradle = read(appGradlePath);
 
-if (!a.includes('io.appwrite:sdk-for-android')) {
-  if (!/apply plugin: 'com\.android\.application'/.test(a)) {
-    die("No encontré apply plugin: 'com.android.application'");
+if (!appGradle.includes("apply plugin: 'kotlin-android'")) {
+  if (!appGradle.includes("apply plugin: 'com.android.application'")) {
+    die('No encontré el plugin Android application');
   }
 
-  a = a.replace(
-    /apply plugin: 'com\.android\.application'/,
+  appGradle = appGradle.replace(
+    "apply plugin: 'com.android.application'",
     "apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'"
   );
-
-  if (!a.includes('VERSION_21')) {
-    a = a.replace(
-      /android\s*{/,
-      'android {\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_21\n        targetCompatibility JavaVersion.VERSION_21\n    }'
-    );
-  }
-
-  a = a.replace(
-    /dependencies\s*{/,
-    'dependencies {\n    implementation "io.appwrite:sdk-for-android:31.3.0"\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"'
-  );
-
-  fs.writeFileSync(ap, a);
 }
 
-console.log('✅ Parche Android aplicado correctamente');
-console.log('✅ compileSdkVersion: 36');
-console.log('✅ Android Gradle Plugin: 8.10.1');
-console.log('✅ Gradle Wrapper: 8.11.1');
+if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
+  appGradle = appGradle.replace(
+    /io\.appwrite:sdk-for-android:[^'"]+/,
+    'io.appwrite:sdk-for-android:30.0.0'
+  );
+} else {
+  if (!/dependencies\s*\{/.test(appGradle)) {
+    die('No encontré dependencies en app/build.gradle');
+  }
+
+  appGradle = appGradle.replace(
+    /dependencies\s*\{/,
+    'dependencies {\n    implementation "io.appwrite:sdk-for-android:30.0.0"'
+  );
+}
+
+write(appGradlePath, appGradle);
+
+console.log('✅ Parche Android aplicado');
+console.log('✅ Appwrite SDK: 30.0.0');
+console.log('✅ Android API: 36');
+console.log('✅ AGP: 8.10.1');
+console.log('✅ Gradle: 8.11.1');
 console.log('✅ Kotlin: 2.2.0');

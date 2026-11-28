@@ -29,9 +29,7 @@ if (!fs.existsSync(javaDir)) {
 for (const name of ['AppwritePushPlugin.kt', 'MainActivity.java']) {
   const source = path.join(N, name);
 
-  if (!fs.existsSync(source)) {
-    die('No existe ' + source);
-  }
+  if (!fs.existsSync(source)) die('No existe ' + source);
 
   fs.copyFileSync(source, path.join(javaDir, name));
 }
@@ -41,39 +39,118 @@ fs.mkdirSync(drawableDir, { recursive: true });
 
 const iconSource = path.join(N, 'ic_notification.xml');
 
-if (!fs.existsSync(iconSource)) {
-  die('No existe ' + iconSource);
-}
+if (!fs.existsSync(iconSource)) die('No existe ' + iconSource);
 
 fs.copyFileSync(
   iconSource,
   path.join(drawableDir, 'ic_notification.xml')
 );
 
-// 1b. Icono de la app (el que mandó el usuario) + colores de las barras del sistema.
-function copyDir(from, to) {
-  fs.mkdirSync(to, { recursive: true });
-  for (const f of fs.readdirSync(from, { withFileTypes: true })) {
-    const a = path.join(from, f.name), b = path.join(to, f.name);
-    f.isDirectory() ? copyDir(a, b) : fs.copyFileSync(a, b);
-  }
-}
+// 2. Limpiar recursos de iconos antiguos e inválidos.
 const resSource = path.join(N, 'res');
-if (!fs.existsSync(resSource)) die('No existe ' + resSource);
-copyDir(resSource, path.join(A, 'app/src/main/res'));
+const resTarget = path.join(A, 'app/src/main/res');
 
-const stylesPath = path.join(A, 'app/src/main/res/values/styles.xml');
-if (fs.existsSync(stylesPath)) {
-  let styles = fs.readFileSync(stylesPath, 'utf8');
-  if (!styles.includes('chaty_bars')) {
-    styles = styles.replace(/(<style name="AppTheme\.NoActionBar"[^>]*>)/,
-      '$1\n        <!-- chaty_bars -->\n        <item name="android:windowBackground">#14131e</item>\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>');
-    fs.writeFileSync(stylesPath, styles);
+if (!fs.existsSync(resSource)) die('No existe ' + resSource);
+
+fs.mkdirSync(resTarget, { recursive: true });
+
+// Eliminar carpetas mipmap con guion bajo.
+// Android requiere nombres como mipmap-hdpi, no mipmap_hdpi.
+for (const entry of fs.readdirSync(resTarget, { withFileTypes: true })) {
+  if (
+    entry.isDirectory() &&
+    /^mipmap_(?:ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|anydpi)/.test(entry.name)
+  ) {
+    fs.rmSync(path.join(resTarget, entry.name), {
+      recursive: true,
+      force: true
+    });
   }
 }
 
-// 2. Configurar AndroidManifest.
-const manifestPath = path.join(A, 'app/src/main/AndroidManifest.xml');
+// Limpiar iconos anteriores de las carpetas válidas.
+function removeOldLauncherResources(dir) {
+  if (!fs.existsSync(dir)) return;
+
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+
+    if (entry.isDirectory()) {
+      removeOldLauncherResources(full);
+    } else if (/^ic_launcher(?:_round|_foreground)?\./.test(entry.name)) {
+      fs.rmSync(full, { force: true });
+    }
+  }
+}
+
+removeOldLauncherResources(resTarget);
+
+// Copiar recursos validando extensiones y contenido.
+function copyValidatedResources(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+
+    if (entry.isDirectory()) {
+      copyValidatedResources(source, target);
+      continue;
+    }
+
+    const data = fs.readFileSync(source);
+    const ext = path.extname(entry.name).toLowerCase();
+
+    if (ext === '.png') {
+      const signature = Buffer.from([
+        137, 80, 78, 71, 13, 10, 26, 10
+      ]);
+
+      if (
+        data.length < 8 ||
+        !data.subarray(0, 8).equals(signature)
+      ) {
+        die('PNG inválido: ' + source);
+      }
+    } else if (ext === '.xml') {
+      if (!data.toString('utf8').trimStart().startsWith('<?xml')) {
+        die('XML inválido: ' + source);
+      }
+    } else {
+      die('Extensión no permitida: ' + source);
+    }
+
+    fs.copyFileSync(source, target);
+  }
+}
+
+copyValidatedResources(resSource, resTarget);
+
+// 3. Configurar apariencia de las barras del sistema.
+const stylesPath = path.join(
+  A,
+  'app/src/main/res/values/styles.xml'
+);
+
+if (fs.existsSync(stylesPath)) {
+  let styles = read(stylesPath);
+
+  if (!styles.includes('chaty_bars')) {
+    styles = styles.replace(
+      /(<style name="AppTheme\.NoActionBar"[^>]*>)/,
+      '$1\n        <!-- chaty_bars -->\n        <item name="android:windowBackground">#14131e</item>\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>'
+    );
+
+    write(stylesPath, styles);
+  }
+}
+
+// 4. Configurar AndroidManifest.
+const manifestPath = path.join(
+  A,
+  'app/src/main/AndroidManifest.xml'
+);
+
 let manifest = read(manifestPath);
 
 if (!manifest.includes('io.appwrite.push.notification_icon')) {
@@ -104,7 +181,7 @@ for (const permission of permissions) {
 
 write(manifestPath, manifest);
 
-// 3. Configurar Android API 37.
+// 5. Configurar Android API 37.
 const variablesPath = path.join(A, 'variables.gradle');
 let variables = read(variablesPath);
 
@@ -124,18 +201,15 @@ variables = setNumber(variables, 'targetSdkVersion', 37);
 
 write(variablesPath, variables);
 
-// 4. Configurar Appwrite SDK 31.0.1.
-// AGP 9 incorpora Kotlin. No instalar el plugin Kotlin por separado.
+// 6. Configurar Appwrite SDK 31.0.1.
 const appGradlePath = path.join(A, 'app/build.gradle');
 let appGradle = read(appGradlePath);
 
-// Eliminar el plugin Kotlin antiguo si existe.
 appGradle = appGradle.replace(
   /^\s*apply plugin: ['"]kotlin-android['"]\s*\n/gm,
   ''
 );
 
-// Asegurar que se utilice Appwrite SDK 31.0.1.
 if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
   appGradle = appGradle.replace(
     /io\.appwrite:sdk-for-android:[^'"]+/,
@@ -154,7 +228,7 @@ if (/io\.appwrite:sdk-for-android:[^'"]+/.test(appGradle)) {
 
 write(appGradlePath, appGradle);
 
-// 5. Verificar el import del plugin nativo.
+// 7. Verificar import del plugin nativo.
 const pluginPath = path.join(N, 'AppwritePushPlugin.kt');
 let plugin = read(pluginPath);
 
@@ -164,15 +238,16 @@ plugin = plugin.replace(
 );
 
 if (!/^import\s+io\.appwrite\.services\.Push\s*$/m.test(plugin)) {
-  die('No se encontró el import de Push en AppwritePushPlugin.kt. Revisa sus imports.');
+  die('No se encontró el import de Push en AppwritePushPlugin.kt');
 }
 
 write(pluginPath, plugin);
 
-// 6. Finalizar.
+// 8. Finalizar.
 console.log('✅ Parche Android aplicado');
+console.log('✅ Recursos PNG/XML verificados');
+console.log('✅ Carpetas mipmap inválidas eliminadas');
 console.log('✅ Capacitor 9.0.0-rc.1');
 console.log('✅ Appwrite SDK: 31.0.1');
-console.log('✅ Import de Push verificado');
 console.log('✅ Android API 37');
 console.log('✅ minSdk 26');

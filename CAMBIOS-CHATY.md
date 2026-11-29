@@ -1,3 +1,12 @@
+# Cambios de esta actualización (rediseño neón)
+
+- Nuevo diseño oscuro morado/azul como tus capturas: logo nuevo (burbuja con anillo), login y registro rediseñados, cabecera con logo, lista de chats con separadores y botón «Nuevo» flotante, burbujas y barra de mensaje nuevas.
+- El login y el registro mantienen exactamente las mismas funciones (número, contraseña, país, números para elegir, nombre, foto). Solo cambió el aspecto.
+- Nuevo «Fondo del chat» en Ajustes > Apariencia: Automático, Noche, Aurora, Ondas, Neón, Estrellas y Liso. Se guarda en el teléfono.
+- El tema claro sigue existiendo con los mismos colores base.
+
+---
+
 # Cambios de esta actualización (stickers estilo WhatsApp y menús)
 
 - Los stickers ahora son pequeños y sin globo en el chat; en «Mis stickers» y en el selector se ven en cuadrícula de 4 columnas, como en WhatsApp.

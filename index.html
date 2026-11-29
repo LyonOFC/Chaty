@@ -1,7 +1,7 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title>Chaty</title>
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('ct')||(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark')}catch(e){document.documentElement.dataset.theme='dark'}</script>
+<script>try{const t=localStorage.getItem('ct');document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark')}catch(e){document.documentElement.dataset.theme='dark'}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="theme-color" content="#0a0912"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Chaty"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap"><link rel="stylesheet" href="style.css?v=9"></head><body>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap"><link rel="stylesheet" href="style.css?v=10"></head><body>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c4dff"/><stop offset=".6" stop-color="#d946ef"/><stop offset="1" stop-color="#ff5c9d"/></linearGradient></defs>
 <symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="19" fill="url(#lg)"/><path d="M15 17h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H29l-8 7v-7h-6a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="#fff"/><path d="M47 28h3a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-3v6l-7-6h-7a4 4 0 0 1-4-4v-1h12a6 6 0 0 0 6-6z" fill="#fff" opacity=".55"/><circle cx="21" cy="27" r="2.2" fill="#a23ee0"/><circle cx="27" cy="27" r="2.2" fill="#a23ee0"/><circle cx="33" cy="27" r="2.2" fill="#a23ee0"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -11,7 +11,7 @@
 <symbol id="i-book" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c.6-2 2.3-3 4-3s3.4 1 4 3M2 8h3M2 12h3M2 16h3"/></symbol>
 <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
-<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol>
@@ -55,18 +55,18 @@
 </div>
 <div id="app" class="hidden">
  <aside id="side">
-  <div class="hd"><button class="me" id="prof" title="Mi perfil"></button><div class="hh"><h1>Chats</h1><small id="hsub"></small></div><button class="fab" id="newb" title="Nuevo"><svg class="i"><use href="#i-plus"/></svg></button></div>
+  <div class="hd"><button class="ib hamburger" id="hamb" title="Menú"><span></span><span></span><span></span></button><button class="me" id="prof" title="Mi perfil"></button><div class="hh"><h1>Chats</h1><small id="hsub"></small></div></div>
   <label class="srch"><svg class="i"><use href="#i-search"/></svg><input id="q" placeholder="Buscar chats" autocomplete="off"></label>
   <div class="fch" id="fch"><button data-f="all" class="on">Todos</button><button data-f="un">No leídos</button><button data-f="g">Grupos</button></div>
-  <div id="list"></div>
+  <div id="list"></div><div class="sidebottom"><button class="fab" id="newb" title="Nuevo"><svg class="i"><use href="#i-plus"/></svg><span>Nuevo</span></button></div>
  </aside>
  <section id="main"><div id="empty"><div class="logo"><div class="lg"><svg><use href="#i-logo"/></svg></div><b>Chaty</b><p>Elige un chat o agrega un contacto con el botón +.</p></div></div>
   <div id="chat" class="hidden"><div class="top"><button class="ib" id="back"><svg class="i"><use href="#i-back"/></svg></button><div id="chead"><span id="cav"></span><div class="ct"><b id="cname"></b><small id="csub"></small></div></div></div>
   <div id="notice" class="hidden"></div><div id="msgs"></div>
   <div id="rbar" class="hidden"><div class="rq"><b id="rwho"></b><span id="rtxt"></span></div><button class="ib" id="rx" type="button"><svg class="i"><use href="#i-x"/></svg></button></div>
   <div id="emo" class="hidden"><div id="etabs"></div><div id="egrid"></div></div>
-  <form id="bar"><button class="ib" id="eb" type="button"><svg class="i"><use href="#i-smile"/></svg></button><input id="mi" placeholder="Escribe un mensaje" autocomplete="off" maxlength="2000"><button class="send"><svg class="i"><use href="#i-send"/></svg></button></form>
+  <form id="bar"><button class="ib" id="attach" type="button" aria-label="Adjuntar"><svg class="i"><use href="#i-plus"/></svg></button><button class="ib" id="eb" type="button"><svg class="i"><use href="#i-smile"/></svg></button><input id="mi" placeholder="Escribe un mensaje" autocomplete="off" maxlength="2000"><button class="send"><svg class="i"><use href="#i-send"/></svg></button></form>
   <div id="blockbar" class="hidden"></div></div></section>
 </div>
-<div id="toasts"></div><div id="menu" class="hidden"></div><div id="modal" class="hidden"></div>
-<script src="app.js?v=9"></script></body></html>
+<input id="photoFile" type="file" accept="image/*" hidden><input id="stickerFile" type="file" accept="image/*" hidden><div id="toasts"></div><div id="menu" class="hidden"></div><div id="modal" class="hidden"></div>
+<script src="app.js?v=10"></script></body></html>

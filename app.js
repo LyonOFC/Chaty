@@ -85,7 +85,11 @@ function toast(c){if(!pref('cb'))return;const T=$('#toasts');T.querySelectorAll(
  const el=mk('div','toast'),i=mk('div','i2'),l=c.last||{},pre=c.type=='g'&&l.fn?l.fn+': ':'';el.dataset.c=c.id;
  const t=mk('span');rich(t,pre+prevText(l.x));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
  blip();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
-function badge(){const n=chats.reduce((a,c)=>a+(c.un||0),0);document.title=(n?`(${n}) `:'')+'Chaty';try{n?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
+/* Quita de la barra del teléfono las notificaciones de chats que ya no tienen mensajes sin leer */
+function notifSync(){if(document.hidden||!me)return;const keep=chats.filter(c=>c.un>0).map(c=>String(c.id));
+ try{const P=NP();P&&P.syncNotifs&&P.syncNotifs({keep}).catch(()=>{})}catch(e){}
+ try{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(r=>r&&r.getNotifications().then(ns=>ns.forEach(n=>{if(!keep.includes(String(n.tag)))n.close()}))).catch(()=>{})}catch(e){}}
+function badge(){notifSync();const n=chats.reduce((a,c)=>a+(c.un||0),0);document.title=(n?`(${n}) `:'')+'Chaty';try{n?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
  $('#hsub').textContent=!live?'Conectando…':n?n+(n==1?' mensaje sin leer':' mensajes sin leer'):'Todo al día'}
 
 /* ============ login / registro ============ */
@@ -171,7 +175,7 @@ function onEv(d){
  else if(d.t=='ty'&&d.c==cur){const S=ST[cur];if(S){S.ty={u:d.u,t:Date.now()};hdr(S);setTimeout(()=>ST[cur]===S&&hdr(S),4600)}}}
 (function tick(){if(me){loadChats();poll()}setTimeout(tick,live?20000:3000)})();
 setInterval(()=>{if(me&&!document.hidden){api('ping');if(cur)poll()}},20000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){api('ping');poll();loadChats()}});
+document.addEventListener('visibilitychange',()=>{if(!me)return;if(document.hidden)api('ping',{away:1});else{api('ping');poll();loadChats()}});
 
 /* ============ lista de chats ============ */
 async function loadChats(force){const r=await api('chats');if(!Array.isArray(r))return;const s=JSON.stringify(r);if(s===lastL&&!force)return;
@@ -186,7 +190,7 @@ function drawList(){const L=$('#list');L.innerHTML='';const q=qry.toLowerCase();
   r1.append(nm,mk('div','tm',c.last?listTime(c.last.t):''));const r2=mk('div','r2'),l=mk('div','l'),x=c.last;
   if(!x)l.textContent=c.type=='p'?fmt(c.num):'Grupo nuevo';else if(x.f=='sys')l.textContent=x.x;else if(x.d){l.innerHTML='<i>Mensaje eliminado</i>'}else{const p=x.f==me.id?'Tú: ':(c.type=='g'&&x.fn?x.fn+': ':'');rich(l,p+prevText(x.x))}
   r2.append(l);if(c.un)r2.append(mk('div','bd',c.un>99?'99+':c.un));i.append(r1,r2);row.append(avd(c,'',c.on),i);row.onclick=()=>openChat(c.id);row.oncontextmenu=e=>{e.preventDefault();chatListMenu(c)};L.append(row)})}
-$('#q').oninput=e=>{qry=e.target.value.trim();drawList()};
+$('#q').oninput=e=>{qry=e.target.value.trim();drawList()};$('#sbtn').onclick=()=>{const s=document.querySelector('.srch');s.classList.toggle('open');if(s.classList.contains('open'))$('#q').focus();else{$('#q').value='';qry='';drawList()}};
 $('#fch').onclick=e=>{const b=e.target.closest('button');if(!b)return;filt=b.dataset.f;[...$('#fch').children].forEach(x=>x.classList.toggle('on',x==b));drawList()};
 function bump(id,t){const c=chats.find(x=>x.id==id);if(!c)return;c.last={f:me.id,x:t,t:now()};c.ts=now();chats.sort((a,b)=>b.ts-a.ts);lastL='';drawList()}
 
@@ -227,7 +231,7 @@ async function poll(){if(!cur||pbusy)return;pbusy=1;const id=cur,S=ST[id];let r;
  S.cur=r.cur;S.blk=r.blk;if('pres' in r)S.pres=r.pres;r.msgs.forEach(m=>put(S,m));S.rev=r.rev;const first=!S.ready;S.ready=1;
  hdr(S);chrome(S);if(ch)render(S,first);
  if(!document.hidden){let mx=0;S.ids.forEach(i=>{const m=S.map[i];if(m&&typeof m.i=='number'&&m.f!=me.id&&m.f!='sys'&&m.i>mx)mx=m.i});
-  if(mx>(S.rsent||0)){S.rsent=mx;api('read',{chat:id}).then(()=>loadChats(1))}}}
+  if(mx>(S.rsent||0)&&!S.rbusy){S.rbusy=1;api('read',{chat:id}).then(r=>{S.rbusy=0;if(r&&!r.err)S.rsent=Math.max(S.rsent||0,mx);loadChats(1)}).catch(()=>{S.rbusy=0})}}}
 /* ---- responder / editar / enviar ---- */
 function ctxSet(t,m,keep){const was=ctx;ctx=t?{t,m}:null;const b=$('#rbar');b.classList.toggle('hidden',!t);
  if(t){const S=ST[cur];$('#rwho').textContent=t=='e'?'Editando mensaje':nameOf(S,m.f);rich($('#rtxt'),prevText(m.x).slice(0,120));if(t=='e'){$('#mi').value=m.x;sendState()}$('#mi').focus()}

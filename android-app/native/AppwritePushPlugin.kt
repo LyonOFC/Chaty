@@ -1,6 +1,9 @@
 package com.chaty.app   // <-- cambia por el applicationId de tu app (capacitor.config.ts → appId)
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -125,6 +128,29 @@ class AppwritePushPlugin : Plugin() {
                 call.reject(e2.message ?: "No se pudo abrir los ajustes")
             }
         }
+    }
+
+    /**
+     * Quita de la barra del teléfono las notificaciones de los chats que YA NO tienen mensajes sin leer.
+     * Así desaparece el puntito rojo del icono cuando ya viste todo.
+     * JS manda keep = ids de chats que todavía tienen mensajes sin leer (esos se dejan).
+     */
+    @PluginMethod
+    fun syncNotifs(call: PluginCall) {
+        try {
+            val keep = HashSet<String>()
+            val arr = call.getArray("keep")
+            if (arr != null) for (i in 0 until arr.length()) keep.add(arr.optString(i))
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            for (sbn in nm.activeNotifications) {
+                // la notificación fija del servicio de "Mensajes instantáneos" no se toca
+                if ((sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) continue
+                val tag = sbn.tag
+                if (tag == null) { if (keep.isEmpty()) nm.cancel(sbn.id); continue }
+                if (!keep.contains(tag)) nm.cancel(tag, sbn.id)
+            }
+        } catch (_: Exception) {}
+        call.resolve()
     }
 
     /** Pinta la franja de la barra de estado/navegación y pone los iconos claros u oscuros. */

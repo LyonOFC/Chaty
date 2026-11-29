@@ -358,50 +358,26 @@ h1{font-size:2.5rem}
 #modal{z-index:140}
 #statusViewer .ib{background:transparent}
 
-/* ---- Correccion de contraste de la caja para escribir ---- */
-#bar .pill{
-  background:var(--s1)!important;
-  border:1px solid var(--bd)!important;
-  box-shadow:0 6px 22px #0003!important;
-  backdrop-filter:blur(16px);
-  -webkit-backdrop-filter:blur(16px);
+/* Ajustes de proporciones del chat: encabezado compacto y cierre limpio del fondo bajo el compositor. */
+#chat .top{
+  flex:0 0 auto;
+  min-height:calc(52px + env(safe-area-inset-top));
+  padding:max(4px,env(safe-area-inset-top)) 12px 4px 6px;
+  gap:3px;
 }
-#bar .pill input{
-  color:var(--t)!important;
-  -webkit-text-fill-color:var(--t)!important;
-  caret-color:var(--a);
-  opacity:1!important;
+#cav .av{width:44px;height:44px;font-size:1.15rem}
+.ct b{font-size:1.12rem}
+.ct small{font-size:.82rem}
+#bar{
+  flex:0 0 auto;
+  margin:0;
+  padding:7px 12px calc(7px + env(safe-area-inset-bottom));
+  background:var(--bg)!important;
+  border:0!important;
+  border-radius:0;
+  box-shadow:none!important;
+  backdrop-filter:none;
 }
-#bar .pill input::placeholder{
-  color:var(--m)!important;
-  -webkit-text-fill-color:var(--m)!important;
-  opacity:1;
-}
-#bar .pill #eb,
-#bar .pill #attach{color:var(--m)!important;opacity:1}
-:root[data-theme=light] #bar .pill{
-  background:rgba(255,255,255,.97)!important;
-  border-color:#dcd6ed!important;
-}
-:root[data-theme=light] #bar .pill input{
-  color:#211b36!important;
-  -webkit-text-fill-color:#211b36!important;
-}
-:root[data-theme=light] #bar .pill input::placeholder{
-  color:#77718b!important;
-  -webkit-text-fill-color:#77718b!important;
-}
-:root[data-theme=light] #bar .pill #eb,
-:root[data-theme=light] #bar .pill #attach{color:#77718b!important}
-:root[data-theme=dark] #bar .pill{
-  background:rgba(20,16,46,.96)!important;
-  border-color:#8b7cf54a!important;
-}
-:root[data-theme=dark] #bar .pill input{
-  color:#fff!important;
-  -webkit-text-fill-color:#fff!important;
-}
-:root[data-theme=dark] #bar .pill input::placeholder{
-  color:#aaa3c9!important;
-  -webkit-text-fill-color:#aaa3c9!important;
-}
+#bar .pill{height:52px}
+#bar .pill input{height:100%}
+#bar .send{width:52px;height:52px}

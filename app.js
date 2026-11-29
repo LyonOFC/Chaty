@@ -86,7 +86,7 @@ function toast(c){if(!pref('cb'))return;const T=$('#toasts');T.querySelectorAll(
  const t=mk('span');rich(t,pre+prevText(l.x));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
  blip();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 /* Quita de la barra del teléfono las notificaciones de chats que ya no tienen mensajes sin leer */
-const VER='1.3.0';
+const VER='1.2.0';
 /* mensajes sin leer reales: si lo último del chat lo escribí yo, ya lo vi todo */
 const unr=c=>c.last&&me&&c.last.f==me.id?0:(c.un||0);
 function navSync(){document.querySelectorAll('#bnav button').forEach(b=>b.classList.toggle('on',b.dataset.t=='g'?filt=='g':b.dataset.t=='all'?filt!='g':false))}

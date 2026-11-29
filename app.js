@@ -86,10 +86,16 @@ function toast(c){if(!pref('cb'))return;const T=$('#toasts');T.querySelectorAll(
  const t=mk('span');rich(t,pre+prevText(l.x));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
  blip();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 /* Quita de la barra del teléfono las notificaciones de chats que ya no tienen mensajes sin leer */
-function notifSync(){if(document.hidden||!me)return;const keep=chats.filter(c=>c.un>0).map(c=>String(c.id));
+const VER='1.3.0';
+/* mensajes sin leer reales: si lo último del chat lo escribí yo, ya lo vi todo */
+const unr=c=>c.last&&me&&c.last.f==me.id?0:(c.un||0);
+function navSync(){document.querySelectorAll('#bnav button').forEach(b=>b.classList.toggle('on',b.dataset.t=='g'?filt=='g':b.dataset.t=='all'?filt!='g':false))}
+async function readAll(){closeSheet();const r=await api('readall');if(r&&r.err){await Promise.all(chats.filter(c=>c.un).map(c=>api('read',{chat:c.id})))}await loadChats(1);snack('Todo marcado como leído')}
+let rdT=0;function ensureRead(){if(!cur||document.hidden||!me)return;const c=chats.find(x=>x.id==cur);if(!c||!c.un||Date.now()-rdT<3000)return;rdT=Date.now();api('read',{chat:cur}).then(()=>loadChats(1))}
+function notifSync(){if(document.hidden||!me)return;const keep=chats.filter(c=>unr(c)>0).map(c=>String(c.id));
  try{const P=NP();P&&P.syncNotifs&&P.syncNotifs({keep}).catch(()=>{})}catch(e){}
  try{navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(r=>r&&r.getNotifications().then(ns=>ns.forEach(n=>{if(!keep.includes(String(n.tag)))n.close()}))).catch(()=>{})}catch(e){}}
-function badge(){notifSync();const n=chats.reduce((a,c)=>a+(c.un||0),0);document.title=(n?`(${n}) `:'')+'Chaty';try{n?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
+function badge(){notifSync();const n=chats.reduce((a,c)=>a+unr(c),0);document.title=(n?`(${n}) `:'')+'Chaty';try{n?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
  $('#hsub').textContent=!live?'Conectando…':n?n+(n==1?' mensaje sin leer':' mensajes sin leer'):'Todo al día'}
 
 /* ============ login / registro ============ */
@@ -180,18 +186,18 @@ document.addEventListener('visibilitychange',()=>{if(!me)return;if(document.hidd
 /* ============ lista de chats ============ */
 async function loadChats(force){const r=await api('chats');if(!Array.isArray(r))return;const s=JSON.stringify(r);if(s===lastL&&!force)return;
  const prev={};chats.forEach(c=>prev[c.id]=c.un||0);lastL=s;chats=r;
- if(!firstLoad)r.forEach(c=>{if(c.un>(prev[c.id]||0)&&!(c.id==cur&&!document.hidden))toast(c)});drawList();badge();
+ if(!firstLoad)r.forEach(c=>{if(c.un>(prev[c.id]||0)&&!(c.id==cur&&!document.hidden))toast(c)});drawList();badge();ensureRead();
  if(cur&&ST[cur]){const c=chats.find(x=>x.id==cur);if(!c&&ST[cur].ready&&ST[cur].info.type=='g')leaveView()}}
 function drawList(){const L=$('#list');L.innerHTML='';const q=qry.toLowerCase();
- const hidden=new Set(hiddenChats());const rows=chats.filter(c=>!hidden.has(c.id)&&(filt=='all'||(filt=='un'&&c.un)||(filt=='g'&&c.type=='g'))&&(!q||c.name.toLowerCase().includes(q)||(c.num||'').includes(q.replace(/\D/g,'')||'~')||(c.last&&c.last.x||'').toLowerCase().includes(q)));
+ const hidden=new Set(hiddenChats());const rows=chats.filter(c=>!hidden.has(c.id)&&(filt=='all'||(filt=='un'&&unr(c))||(filt=='g'&&c.type=='g'))&&(!q||c.name.toLowerCase().includes(q)||(c.num||'').includes(q.replace(/\D/g,'')||'~')||(c.last&&c.last.x||'').toLowerCase().includes(q)));
  if(!rows.length){const d=mk('div','nil');d.innerHTML=chats.length?'<span>Nada por aquí.</span>':'<span>Aún no tienes chats.<br>Agrega un contacto para empezar a hablar.</span>';
   if(!chats.length){const b=mk('button','btn','Agregar contacto');b.onclick=addContact;d.append(b)}L.append(d)}
- rows.forEach(c=>{const row=mk('div','row'+(cur==c.id?' on':'')+(c.un?' un':'')),i=mk('div','i2'),r1=mk('div','r1'),nm=mk('div','n',c.name);if(c.type!='p')nm.insertAdjacentHTML('beforeend',ic('users','sm'));
+ rows.forEach(c=>{const row=mk('div','row'+(cur==c.id?' on':'')+(unr(c)?' un':'')),i=mk('div','i2'),r1=mk('div','r1'),nm=mk('div','n',c.name);if(c.type!='p')nm.insertAdjacentHTML('beforeend',ic('users','sm'));
   r1.append(nm,mk('div','tm',c.last?listTime(c.last.t):''));const r2=mk('div','r2'),l=mk('div','l'),x=c.last;
   if(!x)l.textContent=c.type=='p'?fmt(c.num):'Grupo nuevo';else if(x.f=='sys')l.textContent=x.x;else if(x.d){l.innerHTML='<i>Mensaje eliminado</i>'}else{const p=x.f==me.id?'Tú: ':(c.type=='g'&&x.fn?x.fn+': ':'');rich(l,p+prevText(x.x))}
-  r2.append(l);if(c.un)r2.append(mk('div','bd',c.un>99?'99+':c.un));i.append(r1,r2);row.append(avd(c,'',c.on),i);row.onclick=()=>openChat(c.id);row.oncontextmenu=e=>{e.preventDefault();chatListMenu(c)};L.append(row)})}
+  r2.append(l);if(unr(c))r2.append(mk('div','bd',unr(c)>99?'99+':unr(c)));i.append(r1,r2);row.append(avd(c,'',c.on),i);row.onclick=()=>openChat(c.id);row.oncontextmenu=e=>{e.preventDefault();chatListMenu(c)};L.append(row)})}
 $('#q').oninput=e=>{qry=e.target.value.trim();drawList()};$('#sbtn').onclick=()=>{const s=document.querySelector('.srch');s.classList.toggle('open');if(s.classList.contains('open'))$('#q').focus();else{$('#q').value='';qry='';drawList()}};
-$('#fch').onclick=e=>{const b=e.target.closest('button');if(!b)return;filt=b.dataset.f;[...$('#fch').children].forEach(x=>x.classList.toggle('on',x==b));drawList()};
+$('#fch').onclick=e=>{const b=e.target.closest('button');if(!b)return;filt=b.dataset.f;[...$('#fch').children].forEach(x=>x.classList.toggle('on',x==b));drawList();navSync()};
 function bump(id,t){const c=chats.find(x=>x.id==id);if(!c)return;c.last={f:me.id,x:t,t:now()};c.ts=now();chats.sort((a,b)=>b.ts-a.ts);lastL='';drawList()}
 
 /* ============ chat ============ */
@@ -384,14 +390,16 @@ function settings(){sheet('Ajustes',b=>{
  if(NP()){const nb=actBtn('bell','Notificaciones del teléfono',async()=>{if(!(await ensureNotif(1)))return;snack('Notificaciones activadas');nativePush()});
   NP().notifStatus().then(s=>{nb.querySelector('span').textContent=s.enabled?'Notificaciones activadas ✓':'Activar notificaciones del teléfono';nb.onclick=()=>s.enabled?NP().openNotifSettings().catch(()=>{}):ensureNotif(1).then(ok=>ok&&(snack('Notificaciones activadas'),nativePush()))}).catch(()=>{});b.append(nb)}
  if(NP())b.append(swRow('Mensajes instantáneos','Deja una notificación fija para que los mensajes lleguen al momento con la app cerrada',pref('cf'),async v=>{setPref('cf',v);try{await NP().setForeground({enabled:v})}catch(e){}}));
- const seg=mk('div','seg'),cur0=(()=>{try{return localStorage.getItem('ct')||'system'}catch(e){return 'system'}})();[['system','globe','Predeterminado del teléfono'],['dark','moon','Oscuro'],['light','sun','Claro']].forEach(([t,i,l])=>{const x=mk('button',t==cur0?'on':'');x.innerHTML=ic(i,'sm')+l;x.onclick=()=>{theme(t);[...seg.children].forEach(y=>y.classList.toggle('on',y==x))};seg.append(x)});
+ const seg=mk('div','seg'),cur0=(()=>{try{return localStorage.getItem('ct')||'dark'}catch(e){return 'dark'}})();[['system','globe','Predeterminado del teléfono'],['dark','moon','Oscuro'],['light','sun','Claro']].forEach(([t,i,l])=>{const x=mk('button',t==cur0?'on':'');x.innerHTML=ic(i,'sm')+l;x.onclick=()=>{theme(t);[...seg.children].forEach(y=>y.classList.toggle('on',y==x))};seg.append(x)});
  const out=actBtn('logout','Cerrar sesión',async()=>{const NPl=NP();if(NPl){try{await api('apwoff');await NPl.signOut()}catch(e){}}try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);
  const wg=mk('div','wallgrid'),curW=(()=>{try{return localStorage.getItem('cw')||'auto'}catch(e){return 'auto'}})();
  [['auto','Automático'],['noche','Noche'],['aurora','Aurora'],['ondas','Ondas'],['neon','Neón'],['estrellas','Estrellas'],['liso','Liso']].forEach(([k,l])=>{const x=mk('button','wall'+(k==curW?' on':''));x.type='button';x.dataset.w=k;x.innerHTML='<i></i><span>'+l+'</span>';x.onclick=()=>{wall(k);[...wg.children].forEach(y=>y.classList.toggle('on',y==x))};wg.append(x)});
- b.append(mk('div','grp','Apariencia'),seg,mk('div','grp','Fondo del chat'),wg,mk('div','grp',''),out)},{full:true})}
+ b.append(mk('div','grp','Apariencia'),seg,mk('div','grp','Fondo del chat'),wg,mk('div','grp',''),out,mk('div','ver','Chaty · versión '+VER))},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
-$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings))});
-$('#attach').onclick=attachmentMenu;$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};
+$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('checks','Marcar todo como leído',readAll),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings),mk('div','ver','Chaty · versión '+VER))});
+$('#attach').onclick=attachmentMenu;$('#camb').onclick=()=>$('#photoFile').click();$('#ver').textContent='Versión '+VER;
+$('#bnav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t=='set')settings();else document.querySelector('#fch [data-f="'+b.dataset.t+'"]').click()};
+document.addEventListener('click',e=>{const b=e.target.closest('.eye');if(!b)return;const i=document.getElementById(b.dataset.for);if(!i)return;const sh=i.type==='password';i.type=sh?'text':'password';b.classList.toggle('on',sh)});$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};
 
 const scheme=matchMedia('(prefers-color-scheme: dark)');scheme.addEventListener?.('change',()=>{try{if((localStorage.getItem('ct')||'system')==='system')theme('system')}catch(e){theme('system')}});
-theme((()=>{try{return localStorage.getItem('ct')||'system'}catch(e){return 'system'}})());eInit();start();
+theme((()=>{try{if(localStorage.getItem('cv')!=='13'){localStorage.setItem('cv','13');localStorage.setItem('ct','dark')}return localStorage.getItem('ct')||'dark'}catch(e){return 'dark'}})());eInit();start();

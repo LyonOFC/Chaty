@@ -1,7 +1,7 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title>Chaty</title>
 <script>try{const t=localStorage.getItem('ct');document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark')}catch(e){document.documentElement.dataset.theme='dark'}</script>
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="theme-color" content="#0a0912"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Chaty"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap"><link rel="stylesheet" href="style.css?v=10"></head><body>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap"><link rel="stylesheet" href="style.css?v=11"></head><body>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c4dff"/><stop offset=".6" stop-color="#d946ef"/><stop offset="1" stop-color="#ff5c9d"/></linearGradient></defs>
 <symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="19" fill="url(#lg)"/><path d="M15 17h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H29l-8 7v-7h-6a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="#fff"/><path d="M47 28h3a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-3v6l-7-6h-7a4 4 0 0 1-4-4v-1h12a6 6 0 0 0 6-6z" fill="#fff" opacity=".55"/><circle cx="21" cy="27" r="2.2" fill="#a23ee0"/><circle cx="27" cy="27" r="2.2" fill="#a23ee0"/><circle cx="33" cy="27" r="2.2" fill="#a23ee0"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -64,9 +64,9 @@
   <div id="chat" class="hidden"><div class="top"><button class="ib" id="back"><svg class="i"><use href="#i-back"/></svg></button><div id="chead"><span id="cav"></span><div class="ct"><b id="cname"></b><small id="csub"></small></div></div></div>
   <div id="notice" class="hidden"></div><div id="msgs"></div>
   <div id="rbar" class="hidden"><div class="rq"><b id="rwho"></b><span id="rtxt"></span></div><button class="ib" id="rx" type="button"><svg class="i"><use href="#i-x"/></svg></button></div>
-  <div id="emo" class="hidden"><div id="etabs"></div><div id="egrid"></div></div>
+  <div id="emo" class="hidden"><div id="emode"><button type="button" data-m="e" class="on">Emojis</button><button type="button" data-m="s">Stickers</button></div><div id="etabs"></div><div id="egrid"></div></div>
   <form id="bar"><button class="ib" id="attach" type="button" aria-label="Adjuntar"><svg class="i"><use href="#i-plus"/></svg></button><button class="ib" id="eb" type="button"><svg class="i"><use href="#i-smile"/></svg></button><input id="mi" placeholder="Escribe un mensaje" autocomplete="off" maxlength="2000"><button class="send"><svg class="i"><use href="#i-send"/></svg></button></form>
   <div id="blockbar" class="hidden"></div></div></section>
 </div>
 <input id="photoFile" type="file" accept="image/*" hidden><input id="stickerFile" type="file" accept="image/*" hidden><div id="toasts"></div><div id="menu" class="hidden"></div><div id="modal" class="hidden"></div>
-<script src="app.js?v=10"></script></body></html>
+<script src="app.js?v=11"></script></body></html>

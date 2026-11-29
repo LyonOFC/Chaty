@@ -37,8 +37,9 @@ function stickerInfo(st,after){sheet('Información del sticker',b=>{const im=mk(
   actBtn('send','Reenviar',()=>forwardMessage({x:stkPack(st.data,st.creator,st.creatorId),i:0,f:me.id,t:now()})))})}
 
 const setPref=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch(e){}};
-function bars(){try{const P=NP();if(!P)return;const d=document.documentElement.dataset.theme!='light';const r=P.setBars({color:d?'#14131e':'#ffffff',dark:d});r&&r.catch&&r.catch(()=>{})}catch(e){}}
-function theme(t){const mode=t||'system',actual=mode==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):mode;document.documentElement.dataset.theme=actual;bars();try{localStorage.setItem('ct',mode)}catch(e){}const th=$('#th1');if(th)th.innerHTML=ic(actual==='dark'?'sun':'moon');const tc=document.querySelector('meta[name=theme-color]');tc&&tc.setAttribute('content',actual==='dark'?'#0a0912':'#f3f1fb')}
+function bars(){try{const P=NP();if(!P)return;const d=document.documentElement.dataset.theme!='light';const r=P.setBars({color:d?'#0c0922':'#ffffff',dark:d});r&&r.catch&&r.catch(()=>{})}catch(e){}}
+function theme(t){const mode=t||'system',actual=mode==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):mode;document.documentElement.dataset.theme=actual;bars();try{localStorage.setItem('ct',mode)}catch(e){}const th=$('#th1');if(th)th.innerHTML=ic(actual==='dark'?'sun':'moon');const tc=document.querySelector('meta[name=theme-color]');tc&&tc.setAttribute('content',actual==='dark'?'#05030f':'#f3f1fb')}
+function wall(w){try{localStorage.setItem('cw',w)}catch(e){}document.documentElement.dataset.wall=w}
 let me,chats=[],cur=null,CT=[],pickN=null,ST={},ctx=null,tn=0,lastL='',pbusy=0,live=0,es,firstLoad=1,filt='all',qry='',CON=null,lastTy=0,pushOn=false;
 function shrink(file,S=256){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d'),m=Math.min(im.width,im.height);x.drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,S,S);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>ok('');im.src=URL.createObjectURL(file)})}
 async function api(a,d={}){try{const o={a};for(const k in d)o[k]=d[k] instanceof File?await shrink(d[k]):d[k];
@@ -89,7 +90,7 @@ function badge(){const n=chats.reduce((a,c)=>a+(c.un||0),0);document.title=(n?`(
 
 /* ============ login / registro ============ */
 function showAuth(r){$('#splash').classList.add('hidden');$('#app').classList.add('hidden');$('#auth').classList.remove('hidden');$('#fl').classList.toggle('hidden',r);$('#fr').classList.toggle('hidden',!r)}
-$('#go-r').onclick=()=>showAuth(1);$('#go-l').onclick=()=>showAuth(0);
+$('#go-r').onclick=()=>showAuth(1);$('#go-l').onclick=()=>showAuth(0);$('#go-b').onclick=()=>showAuth(0);
 $('#fl').onsubmit=async e=>{e.preventDefault();const r=await api('login',{number:$('#ln').value,pass:$('#lp').value});r.err?$('#le').textContent=r.err:start()};
 $('#rp').onchange=e=>{const f=e.target.files[0];if(f){const i=mk('img','av');i.src=URL.createObjectURL(f);$('#pvw').replaceWith(i);i.id='pvw'}};
 async function genNums(){pickN=null;const n=await api('numbers',{cc:$('#rc').value});const c=$('#chips');c.innerHTML='';if(!Array.isArray(n))return;n.forEach(x=>{const b=mk('button','chip',fmt(x));b.type='button';b.onclick=()=>{pickN=x;[...c.children].forEach(y=>y.classList.remove('on'));b.classList.add('on')};c.append(b)})}
@@ -381,7 +382,9 @@ function settings(){sheet('Ajustes',b=>{
  if(NP())b.append(swRow('Mensajes instantáneos','Deja una notificación fija para que los mensajes lleguen al momento con la app cerrada',pref('cf'),async v=>{setPref('cf',v);try{await NP().setForeground({enabled:v})}catch(e){}}));
  const seg=mk('div','seg'),cur0=(()=>{try{return localStorage.getItem('ct')||'system'}catch(e){return 'system'}})();[['system','globe','Predeterminado del teléfono'],['dark','moon','Oscuro'],['light','sun','Claro']].forEach(([t,i,l])=>{const x=mk('button',t==cur0?'on':'');x.innerHTML=ic(i,'sm')+l;x.onclick=()=>{theme(t);[...seg.children].forEach(y=>y.classList.toggle('on',y==x))};seg.append(x)});
  const out=actBtn('logout','Cerrar sesión',async()=>{const NPl=NP();if(NPl){try{await api('apwoff');await NPl.signOut()}catch(e){}}try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);
- b.append(mk('div','grp','Apariencia'),seg,mk('div','grp',''),out)},{full:true})}
+ const wg=mk('div','wallgrid'),curW=(()=>{try{return localStorage.getItem('cw')||'auto'}catch(e){return 'auto'}})();
+ [['auto','Automático'],['noche','Noche'],['aurora','Aurora'],['ondas','Ondas'],['neon','Neón'],['estrellas','Estrellas'],['liso','Liso']].forEach(([k,l])=>{const x=mk('button','wall'+(k==curW?' on':''));x.type='button';x.dataset.w=k;x.innerHTML='<i></i><span>'+l+'</span>';x.onclick=()=>{wall(k);[...wg.children].forEach(y=>y.classList.toggle('on',y==x))};wg.append(x)});
+ b.append(mk('div','grp','Apariencia'),seg,mk('div','grp','Fondo del chat'),wg,mk('div','grp',''),out)},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
 $('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings))});
 $('#attach').onclick=attachmentMenu;$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};

@@ -64,10 +64,9 @@
  <aside id="side">
   <div class="hd"><svg class="hlogo"><use href="#i-logo"/></svg><button class="ib hamburger" id="hamb" title="Menú"><span></span><span></span><span></span></button><button class="me" id="prof" title="Mi perfil"></button><div class="hh"><h1>Chaty</h1><small id="hsub"></small></div><button class="ib sbtn" id="sbtn" type="button" title="Buscar"><svg class="i"><use href="#i-search"/></svg></button></div>
   <label class="srch"><svg class="i"><use href="#i-search"/></svg><input id="q" placeholder="Buscar chats" autocomplete="off"></label>
-  <div id="statusStrip" class="status-strip"><button id="myStatus" type="button" class="status-add">＋<span>Mi estado</span></button><div id="statusPeople"></div></div>
   <div class="fch" id="fch"><button data-f="all" class="on"><svg class="i sm"><use href="#i-bubble"/></svg>Todos</button><button data-f="un"><svg class="i sm"><use href="#i-unread"/></svg>No leídos</button><button data-f="g"><svg class="i sm"><use href="#i-users"/></svg>Grupos</button></div>
   <div id="list"></div><div class="sidebottom"><button class="fab" id="newb" title="Nuevo"><svg class="i"><use href="#i-newchat"/></svg><span>Nuevo</span></button></div>
-  <nav id="bnav"><button type="button" data-t="all" class="on"><svg class="i"><use href="#i-bubble"/></svg>Chats</button><button type="button" data-t="g"><svg class="i"><use href="#i-users"/></svg>Grupos</button><button type="button" data-t="set"><svg class="i"><use href="#i-gear"/></svg>Ajustes</button></nav>
+  <nav id="bnav"><button type="button" data-t="all" class="on"><svg class="i"><use href="#i-bubble"/></svg>Chats</button><button type="button" data-t="status"><svg class="i"><use href="#i-eye"/></svg>Estados</button><button type="button" data-t="g"><svg class="i"><use href="#i-users"/></svg>Grupos</button><button type="button" data-t="set"><svg class="i"><use href="#i-gear"/></svg>Ajustes</button></nav>
  </aside>
  <section id="main"><div id="empty"><div class="logo"><div class="lg"><svg><use href="#i-logo"/></svg></div><b>Chat<span>y</span></b><p>Elige un chat o agrega un contacto con el botón +.</p></div></div>
   <div id="chat" class="hidden"><div class="top"><button class="ib" id="back"><svg class="i"><use href="#i-back"/></svg></button><div id="chead"><span id="cav"></span><div class="ct"><b id="cname"></b><small id="csub"></small></div></div></div>
@@ -77,5 +76,16 @@
   <form id="bar"><div class="pill"><button class="ib" id="eb" type="button"><svg class="i"><use href="#i-smile"/></svg></button><input id="mi" placeholder="Mensaje..." autocomplete="off" maxlength="2000"><button class="ib" id="attach" type="button" aria-label="Adjuntar"><svg class="i"><use href="#i-clip"/></svg></button></div><button class="send"><svg class="i"><use href="#i-send"/></svg></button></form>
   <div id="blockbar" class="hidden"></div></div></section>
 </div>
+<section id="statusPage" class="hidden" aria-label="Estados">
+ <header class="status-page-head"><button class="ib" id="statusBack" aria-label="Volver"><svg class="i"><use href="#i-back"/></svg></button><div><b>Estados</b><small>Actualizaciones recientes</small></div><button class="ib" id="statusCreate" aria-label="Crear estado"><svg class="i"><use href="#i-plus"/></svg></button></header>
+ <div id="statusList" class="status-list"></div>
+</section>
+<section id="statusViewer" class="hidden" aria-label="Visualizador de estados">
+ <div class="sv-progress" id="svProgress"></div>
+ <header class="sv-head"><button class="ib" id="svClose" aria-label="Cerrar"><svg class="i"><use href="#i-back"/></svg></button><span class="sv-avatar" id="svAvatar"></span><div class="sv-author"><b id="svName"></b><small id="svTime"></small></div><button class="ib hidden" id="svMore" aria-label="Opciones"><svg class="i"><use href="#i-more"/></svg></button></header>
+ <div class="sv-stage" id="svStage"></div><div class="sv-tap sv-left" id="svPrev"></div><div class="sv-tap sv-right" id="svNext"></div>
+ <div class="sv-bottom" id="svBottom"></div>
+</section>
+<div id="statusUpload" class="hidden"><div class="upload-card"><div class="upload-title"><b>Publicando estado</b><span id="statusUploadPct">0%</span></div><div class="upload-track"><i id="statusUploadBar"></i></div><small id="statusUploadLabel">Preparando archivo…</small></div></div>
 <input id="photoFile" type="file" accept="image/*" hidden><input id="stickerFile" type="file" accept="image/*" hidden><div id="toasts"></div><div id="menu" class="hidden"></div><div id="modal" class="hidden"></div>
 <script src="app.js?v=15"></script></body></html>

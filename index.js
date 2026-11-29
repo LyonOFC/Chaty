@@ -144,12 +144,14 @@ async function AW(method, p, body) {
   return j;
 }
 async function awNotify(id, from, x) {
-  const rows = await q(`SELECT a.user,u.name sname,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
-    FROM chaty_apw a JOIN chaty_members m ON m.chat=? AND m.user=a.user JOIN chaty_users u ON u.id=? JOIN chaty_chats c ON c.id=? WHERE a.user<>?`, [from, id, from, id, from]);
+  const rows = await q(`SELECT a.user,ru.seen rseen,u.name sname,(SELECT alias FROM chaty_alias al WHERE al.owner=a.user AND al.target=?) al,c.type ctype,c.name cname
+    FROM chaty_apw a JOIN chaty_users ru ON ru.id=a.user JOIN chaty_members m ON m.chat=? AND m.user=a.user JOIN chaty_users u ON u.id=? JOIN chaty_chats c ON c.id=? WHERE a.user<>?`, [from, id, from, id, from]);
   const body = String(x || '').length > 120 ? String(x).slice(0, 117) + '…' : String(x || '');
 
   // Enviar por separado para que un fallo con un destinatario no oculte los demás.
   await Promise.all(rows.map(async r => {
+    // Si la persona tiene Chaty abierta ahora mismo ya ve el mensaje en pantalla: no se manda notificación del teléfono.
+    if (r.rseen && now() - r.rseen <= 30) return { user: r.user, ok: true, skipped: true };
     const who = r.al || r.sname || 'Nuevo mensaje';
     const group = r.ctype === 'g';
     const msg = {
@@ -223,7 +225,7 @@ async function act(a, b, me) {
       return { id: u.id, name: u.name, photo: ph(u.id, u.pv), bio: u.bio || '', ps: u.ps === 0 ? 0 : 1, rr: u.rr === 0 ? 0 : 1 };
     }
     case 'ping':
-      await q('UPDATE chaty_users SET seen=? WHERE id=?', [now(), me]);
+      await q('UPDATE chaty_users SET seen=? WHERE id=?', [b.away ? now() - ONLINE - 1 : now(), me]);   // away: la app pasó a segundo plano
       return { ok: 1 };
     case 'profile': {
       const sets = [], args = [], name = String(b.name || '').trim();

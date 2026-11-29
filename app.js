@@ -22,9 +22,20 @@ const savedKey=()=> 'chaty_saved_'+accountKey(), hiddenKey=()=> 'chaty_hidden_ch
 function localSaved(){try{return JSON.parse(localStorage.getItem(savedKey())||'[]')}catch(e){return []}}
 function hiddenChats(){try{return JSON.parse(localStorage.getItem(hiddenKey())||'[]')}catch(e){return []}}
 function localStickers(){try{return JSON.parse(localStorage.getItem(stickersKey())||'[]')}catch(e){return []}}
-function rememberSticker(data,creator,creatorId){const L=localStickers();if(!L.some(x=>x.data===data)){L.unshift({data,creator:creator||'Desconocido',creatorId:creatorId||'',created:now()});try{localStorage.setItem(stickersKey(),JSON.stringify(L.slice(0,18)))}catch(e){snack('No hay espacio para guardar más stickers')}}}
-function stickerInfo(sticker,creator){sheet('Información del sticker',b=>{const im=mk('img','sticker-preview');im.src=sticker.data;b.append(im,mk('div','sticker-meta','Creado por '+(sticker.creator||creator||'Desconocido')),mk('div','sub','Guardado en tu colección de stickers'));const send=mk('button','btn','Enviar sticker');send.onclick=async()=>{if(!cur)return snack('Abre un chat para enviar el sticker');const r=await api('send',{chat:cur,text:sticker.data});if(r.err)return snack(r.err);put(ST[cur],r.msg);render(ST[cur],1);closeSheet();snack('Sticker enviado')};b.append(send)})}
-function addSticker(data,creator,creatorId){rememberSticker(data,creator,creatorId);snack('Sticker agregado a Mis stickers')}
+/* ---- stickers estilo WhatsApp: pequeños, creador solo en la información ---- */
+const STKRE=/^stk\|([^|\n]{0,30})\|([0-9]{0,20})\|(data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
+const isStk=x=>typeof x==='string'&&x.startsWith('stk|'), isImg=x=>typeof x==='string'&&x.startsWith('data:image/');
+function stkParse(x){const m=isStk(x)&&STKRE.exec(x);return m?{creator:m[1]||'Desconocido',creatorId:m[2],data:m[3]}:null}
+const stkPack=(data,name,id)=>'stk|'+String(name||'').replace(/[|\r\n]/g,' ').trim().slice(0,30)+'|'+String(id||'').replace(/\D/g,'').slice(0,20)+'|'+data;
+const prevText=x=>isStk(x)?'Sticker':isImg(x)?'📷 Foto':String(x||'');
+function rememberSticker(data,creator,creatorId){const L=localStickers();if(L.some(x=>x.data===data))return 1;L.unshift({data,creator:creator||'Desconocido',creatorId:creatorId||'',created:now()});try{localStorage.setItem(stickersKey(),JSON.stringify(L.slice(0,40)))}catch(e){snack('No hay espacio para guardar más stickers');return 0}return 1}
+function forgetSticker(data){try{localStorage.setItem(stickersKey(),JSON.stringify(localStickers().filter(x=>x.data!==data)))}catch(e){}}
+function stickerInfo(st,after){sheet('Información del sticker',b=>{const im=mk('img','sticker-preview');im.src=st.data;im.alt='Sticker';
+ b.append(im,mk('div','sticker-meta','Creado por '+(st.creatorId&&me&&st.creatorId==me.id?'ti':(st.creator||'Desconocido'))));
+ const saved=localStickers().some(x=>x.data===st.data);
+ b.append(saved?actBtn('trash','Quitar de mis stickers',()=>{forgetSticker(st.data);closeSheet();snack('Sticker quitado');after&&after()},1):actBtn('smile','Agregar a mis stickers',()=>{if(rememberSticker(st.data,st.creator,st.creatorId)){closeSheet();snack('Sticker agregado a Mis stickers');after&&after()}}),
+  actBtn('send','Reenviar',()=>forwardMessage({x:stkPack(st.data,st.creator,st.creatorId),i:0,f:me.id,t:now()})))})}
+
 const setPref=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch(e){}};
 function bars(){try{const P=NP();if(!P)return;const d=document.documentElement.dataset.theme!='light';const r=P.setBars({color:d?'#14131e':'#ffffff',dark:d});r&&r.catch&&r.catch(()=>{})}catch(e){}}
 function theme(t){const mode=t||'system',actual=mode==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):mode;document.documentElement.dataset.theme=actual;bars();try{localStorage.setItem('ct',mode)}catch(e){}const th=$('#th1');if(th)th.innerHTML=ic(actual==='dark'?'sun':'moon');const tc=document.querySelector('meta[name=theme-color]');tc&&tc.setAttribute('content',actual==='dark'?'#0a0912':'#f3f1fb')}
@@ -55,10 +66,14 @@ const EC=['😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌
 const ET=['😀','👍','❤️','🐶','🍎','⚽'];
 const sendState=()=>$('#bar').classList.toggle('has',!!$('#mi').value.trim());
 function ePick(k){const g=$('#egrid');g.innerHTML='';g.scrollTop=0;EC[k].split(' ').forEach(ch=>{const b=mk('button');b.type='button';b.dataset.e=ch;rich(b,ch);g.append(b)});[...$('#etabs').children].forEach((x,i)=>x.classList.toggle('on',i==k))}
+let EM='e';
+function sPick(){const g=$('#egrid');g.innerHTML='';g.scrollTop=0;g.classList.add('stk');$('#etabs').classList.add('hidden');const add=mk('button','sti add');add.type='button';add.dataset.plus=1;add.title='Crear sticker';add.innerHTML=ic('plus');g.append(add);localStickers().forEach((st,i)=>{const b=mk('button','sti'),im=mk('img');b.type='button';b.dataset.s=i;im.src=st.data;im.alt='Sticker';im.loading='lazy';b.append(im);g.append(b)})}
+function eMode(m){EM=m;[...$('#emode').children].forEach(x=>x.classList.toggle('on',x.dataset.m==m));if(m=='s')sPick();else{$('#egrid').classList.remove('stk');$('#etabs').classList.remove('hidden');ePick(0)}}
 function eInit(){const t=$('#etabs');ET.forEach((ch,k)=>{const b=mk('button');b.type='button';rich(b,ch);b.onclick=()=>ePick(k);t.append(b)});
- $('#egrid').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=$('#mi'),s=i.selectionStart??i.value.length;i.setRangeText(b.dataset.e,s,i.selectionEnd??s,'end');sendState()};
+ $('#egrid').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.plus){$('#stickerFile').click();return}if(b.dataset.s!==undefined){const st=localStickers()[+b.dataset.s];if(st&&cur){$('#emo').classList.add('hidden');sendRaw(stkPack(st.data,st.creator,st.creatorId))}return}const i=$('#mi'),s=i.selectionStart??i.value.length;i.setRangeText(b.dataset.e,s,i.selectionEnd??s,'end');sendState()};
  $('#mi').oninput=()=>{sendState();if(cur&&$('#mi').value&&Date.now()-lastTy>2500){lastTy=Date.now();api('typing',{chat:cur})}};
- $('#eb').onclick=()=>{const p=$('#emo');p.classList.toggle('hidden');if(!p.classList.contains('hidden')&&!$('#egrid').children.length)ePick(0)}}
+ $('#eb').onclick=()=>{const p=$('#emo');p.classList.toggle('hidden');if(!p.classList.contains('hidden')){if(EM=='s')sPick();else if(!$('#egrid').children.length)ePick(0)}};
+ [...$('#emode').children].forEach(x=>x.onclick=()=>eMode(x.dataset.m))}
 
 /* ============ avisos dentro de la página (sin depender de push) ============ */
 let AC;document.addEventListener('pointerdown',()=>{try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.state=='suspended'&&AC.resume()}catch(e){}},{passive:true});
@@ -67,7 +82,7 @@ function dropToast(el,ms){setTimeout(()=>{el.classList.add('out');setTimeout(()=
 function snack(t){const el=mk('div','toast snk',t);$('#toasts').append(el);dropToast(el,2600)}
 function toast(c){if(!pref('cb'))return;const T=$('#toasts');T.querySelectorAll(`[data-c="${c.id}"]`).forEach(x=>x.remove());[...T.querySelectorAll('.toast:not(.snk)')].slice(0,-2).forEach(x=>x.remove());
  const el=mk('div','toast'),i=mk('div','i2'),l=c.last||{},pre=c.type=='g'&&l.fn?l.fn+': ':'';el.dataset.c=c.id;
- const t=mk('span');rich(t,pre+(l.x||''));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
+ const t=mk('span');rich(t,pre+prevText(l.x));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
  blip();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 function badge(){const n=chats.reduce((a,c)=>a+(c.un||0),0);document.title=(n?`(${n}) `:'')+'Chaty';try{n?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
  $('#hsub').textContent=!live?'Conectando…':n?n+(n==1?' mensaje sin leer':' mensajes sin leer'):'Todo al día'}
@@ -168,7 +183,7 @@ function drawList(){const L=$('#list');L.innerHTML='';const q=qry.toLowerCase();
   if(!chats.length){const b=mk('button','btn','Agregar contacto');b.onclick=addContact;d.append(b)}L.append(d)}
  rows.forEach(c=>{const row=mk('div','row'+(cur==c.id?' on':'')+(c.un?' un':'')),i=mk('div','i2'),r1=mk('div','r1'),nm=mk('div','n',c.name);if(c.type!='p')nm.insertAdjacentHTML('beforeend',ic('users','sm'));
   r1.append(nm,mk('div','tm',c.last?listTime(c.last.t):''));const r2=mk('div','r2'),l=mk('div','l'),x=c.last;
-  if(!x)l.textContent=c.type=='p'?fmt(c.num):'Grupo nuevo';else if(x.f=='sys')l.textContent=x.x;else if(x.d){l.innerHTML='<i>Mensaje eliminado</i>'}else{const p=x.f==me.id?'Tú: ':(c.type=='g'&&x.fn?x.fn+': ':'');rich(l,p+(String(x.x||'').startsWith('data:image/')?'📷 Foto':x.x))}
+  if(!x)l.textContent=c.type=='p'?fmt(c.num):'Grupo nuevo';else if(x.f=='sys')l.textContent=x.x;else if(x.d){l.innerHTML='<i>Mensaje eliminado</i>'}else{const p=x.f==me.id?'Tú: ':(c.type=='g'&&x.fn?x.fn+': ':'');rich(l,p+prevText(x.x))}
   r2.append(l);if(c.un)r2.append(mk('div','bd',c.un>99?'99+':c.un));i.append(r1,r2);row.append(avd(c,'',c.on),i);row.onclick=()=>openChat(c.id);row.oncontextmenu=e=>{e.preventDefault();chatListMenu(c)};L.append(row)})}
 $('#q').oninput=e=>{qry=e.target.value.trim();drawList()};
 $('#fch').onclick=e=>{const b=e.target.closest('button');if(!b)return;filt=b.dataset.f;[...$('#fch').children].forEach(x=>x.classList.toggle('on',x==b));drawList()};
@@ -197,7 +212,7 @@ function bubble(S,m){
  if(S.info.type=='g'&&!mine){const w=mk('div','w',nameOf(S,m.f));w.style.color=cols[hue(m.f)%cols.length];b.append(w)}
  if(m.q&&!m.d){const q=mk('div','q'),o=S.map[m.q.i],t=mk('span');q.append(mk('b','',nameOf(S,m.q.f)),t);rich(t,o&&o.d||!m.q.x?'Mensaje eliminado':m.q.x);
   q.onclick=e=>{e.stopPropagation();const el=$('#msgs').querySelector(`[data-i="${m.q.i}"]`);if(el){el.scrollIntoView({block:'center'});el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1200)}};b.append(q)}
- const t=mk('div','bt');if(m.d)t.textContent='Se eliminó este mensaje';else if(typeof m.x==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(m.x)){const im=mk('img','msgimg');im.src=m.x;im.alt='Imagen enviada';im.loading='lazy';im.onclick=e=>{e.stopPropagation();imageViewer(m.x)};t.append(im)}else rich(t,m.x);
+ const t=mk('div','bt'),sk=!m.d&&stkParse(m.x);if(sk)b.classList.add('stk');if(m.d)t.textContent='Se eliminó este mensaje';else if(sk){const im=mk('img','stkimg');im.src=sk.data;im.alt='Sticker';im.loading='lazy';t.append(im)}else if(typeof m.x==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(m.x)){const im=mk('img','msgimg');im.src=m.x;im.alt='Imagen enviada';im.loading='lazy';im.onclick=e=>{e.stopPropagation();imageViewer(m.x)};t.append(im)}else rich(t,m.x);
  const h=mk('div','h');h.append((m.fail?'No enviado · ':m.e?'editado · ':'')+hm(m.t));if(mine&&!m.d){const k=mk('span');k.innerHTML=tickOf(S,m);h.append(k)}
  b.append(t,h);b.onclick=()=>menu(S,m);return b}
 function render(S,bottom){if(!S||S.info.id!=cur&&S!==ST[cur])return;const M=$('#msgs'),near=M.scrollHeight-M.scrollTop-M.clientHeight<140,top=M.scrollTop;M.innerHTML='';let ld='';
@@ -214,7 +229,7 @@ async function poll(){if(!cur||pbusy)return;pbusy=1;const id=cur,S=ST[id];let r;
   if(mx>(S.rsent||0)){S.rsent=mx;api('read',{chat:id}).then(()=>loadChats(1))}}}
 /* ---- responder / editar / enviar ---- */
 function ctxSet(t,m,keep){const was=ctx;ctx=t?{t,m}:null;const b=$('#rbar');b.classList.toggle('hidden',!t);
- if(t){const S=ST[cur];$('#rwho').textContent=t=='e'?'Editando mensaje':nameOf(S,m.f);rich($('#rtxt'),String(m.x||'').startsWith('data:image/')?'📷 Foto':m.x.slice(0,120));if(t=='e'){$('#mi').value=m.x;sendState()}$('#mi').focus()}
+ if(t){const S=ST[cur];$('#rwho').textContent=t=='e'?'Editando mensaje':nameOf(S,m.f);rich($('#rtxt'),prevText(m.x).slice(0,120));if(t=='e'){$('#mi').value=m.x;sendState()}$('#mi').focus()}
  else if(was&&was.t=='e'&&!keep){$('#mi').value='';sendState()}}
 $('#rx').onclick=()=>ctxSet(null);
 function imageViewer(src){sheet('Foto',b=>{const im=mk('img','viewerimg');im.src=src;b.append(im,actBtn('download','Guardar foto',()=>savePhoto(src)),actBtn('send','Reenviar foto',()=>forwardMessage({x:src,i:0,f:me.id,t:now()})))},{full:true})}
@@ -224,12 +239,29 @@ function savedMessages(){const L=localSaved();sheet('Mensajes guardados',b=>{if(
 async function forwardMessage(m){const all=await getContacts(1);await loadChats(1);sheet('Reenviar a…',b=>{const q=field('Buscar chat o contacto','',40),box=mk('div'),used=new Set();const sendTo=async id=>{const sent=await api('send',{chat:id,text:String(m.x||'')});if(sent.err)return snack(sent.err);closeSheet();snack('Mensaje reenviado');await loadChats(1)};const draw=()=>{box.innerHTML='';used.clear();chats.forEach(c=>{used.add(c.num||'');if(c.name.toLowerCase().includes(q.value.toLowerCase()))box.append(crow(c,()=>sendTo(c.id)))});all.filter(u=>!u.blocked&&!used.has(u.id)&&u.name.toLowerCase().includes(q.value.toLowerCase())).forEach(u=>box.append(crow(u,async()=>{const c=await api('chat',{number:u.id});if(c.err)return snack(c.err);await sendTo(c.id)})))};q.oninput=draw;b.append(q,box);draw()})}
 function chatListMenu(c){sheet(c.name,b=>{b.append(actBtn('book','Ver mensajes guardados',savedMessages),actBtn('trash','Quitar de la lista',()=>{const h=new Set(hiddenChats());h.add(c.id);localStorage.setItem(hiddenKey(),JSON.stringify([...h]));closeSheet();drawList();snack('Chat ocultado de esta lista')}),actBtn('info','Abrir chat',()=>openChat(c.id)))})}
 function hiddenChatsSheet(){const ids=new Set(hiddenChats()),items=chats.filter(c=>ids.has(c.id));sheet('Chats ocultos',b=>{if(!items.length){b.append(mk('div','sub','No tienes chats ocultos.'));return}items.forEach(c=>b.append(crow(c,()=>{const h=new Set(hiddenChats());h.delete(c.id);localStorage.setItem(hiddenKey(),JSON.stringify([...h]));closeSheet();drawList();snack('Chat restaurado')})))})}
-function attachmentMenu(){sheet('Crear y compartir',b=>{b.append(actBtn('camera','Enviar foto',()=>$('#photoFile').click()),actBtn('smile','Crear sticker con una foto',()=>$('#stickerFile').click()),actBtn('smile','Mis stickers',stickerGallery),actBtn('userplus','Agregar contacto',addContact),actBtn('users','Crear grupo',newGroup),actBtn('book','Mensajes guardados',savedMessages),mk('div','sub','Los stickers se crean a partir de una foto de tu galería.'))})}
+function attachmentMenu(){sheet('Crear y compartir',b=>{b.append(actBtn('camera','Enviar foto',()=>{closeSheet();$('#photoFile').click()}),actBtn('smile','Crear sticker con una foto',()=>{closeSheet();$('#stickerFile').click()}))})}
 async function compressImage(file,max=640){return new Promise(resolve=>{const im=new Image();im.onload=()=>{const scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);c.getContext('2d').drawImage(im,0,0,c.width,c.height);let q=.82,out=c.toDataURL('image/jpeg',q);while(out.length>180000&&q>.35){q-=.1;out=c.toDataURL('image/jpeg',q)}resolve(out.length<=190000?out:'')};im.onerror=()=>resolve('');im.src=URL.createObjectURL(file)})}
-async function sendMedia(file,sticker=false){if(!file||!cur)return;let data=await compressImage(file,sticker?512:960);if(!data)return snack('La imagen pesa demasiado; elige otra');if(sticker){const label=prompt('Texto para el sticker (opcional):','')||'';if(label){const im=new Image();data=await new Promise(resolve=>{im.onload=()=>{const c=document.createElement('canvas');c.width=512;c.height=512;const g=c.getContext('2d');g.drawImage(im,0,0,512,512);g.textAlign='center';if(label){g.font='bold 34px Arial';g.lineWidth=7;g.strokeStyle='#000';g.fillStyle='#fff';g.strokeText(label.slice(0,35),256,440,470);g.fillText(label.slice(0,35),256,440,470)}resolve(c.toDataURL('image/jpeg',.86))};im.onerror=()=>resolve(data);im.src=data})}rememberSticker(data,me.name,me.id)}const S=ST[cur],id=cur,tmp='t'+(++tn),m={i:tmp,f:me.id,x:data,t:now(),pend:1};put(S,m);render(S,1);const r=await api('send',{chat:id,text:data});S.ids=S.ids.filter(x=>x!==tmp);delete S.map[tmp];if(r.err){snack(r.err);return}put(S,r.msg);render(S,1);loadChats(1);snack(sticker?'Sticker creado y enviado':'Foto enviada')}
-function stickerGallery(){const L=localStickers();sheet('Mis stickers',b=>{if(!L.length){b.append(mk('div','sub','Todavía no tienes stickers. Usa + para crear uno o guarda uno que te envíen.'));return}const grid=mk('div','stickergrid');L.forEach((st,i)=>{const w=mk('button','stickeritem'),im=mk('img');im.src=st.data;im.alt='Sticker';w.append(im);w.onclick=()=>stickerInfo(st,st.creator);const del=mk('button','sticker-delete');del.type='button';del.innerHTML=ic('trash');del.title='Eliminar sticker';del.onclick=e=>{e.stopPropagation();const a=localStickers();a.splice(i,1);localStorage.setItem(stickersKey(),JSON.stringify(a));closeSheet();stickerGallery()};w.append(del);grid.append(w)});b.append(grid)},{full:true})}
+async function sendRaw(text,ok){if(!cur)return snack('Abre un chat primero');const S=ST[cur],id=cur,tmp='t'+(++tn),m={i:tmp,f:me.id,x:text,t:now(),pend:1};put(S,m);render(S,1);const r=await api('send',{chat:id,text});S.ids=S.ids.filter(x=>x!==tmp);delete S.map[tmp];if(r.err){snack(r.err);render(S,1);return}put(S,r.msg);render(S,1);loadChats(1);ok&&snack(ok)}
+async function sendMedia(file){if(!file||!cur)return;const data=await compressImage(file,960);if(!data)return snack('La imagen pesa demasiado; elige otra');sendRaw(data,'Foto enviada')}
+const loadImg=file=>new Promise(r=>{const im=new Image();im.onload=()=>r(im);im.onerror=()=>r(null);im.src=URL.createObjectURL(file)});
+function stkDraw(im,label,size){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d'),k=size/512;g.beginPath();g.roundRect?g.roundRect(0,0,size,size,56*k):g.rect(0,0,size,size);g.clip();
+ const s=Math.max(size/im.width,size/im.height),w=im.width*s,h=im.height*s;g.drawImage(im,(size-w)/2,(size-h)/2,w,h);
+ if(label){g.textAlign='center';g.font='800 '+Math.round(40*k)+'px Inter,Arial,sans-serif';g.lineJoin='round';g.lineWidth=8*k;g.strokeStyle='#000';g.fillStyle='#fff';const y=size-46*k;g.strokeText(label,size/2,y,size-50*k);g.fillText(label,size/2,y,size-50*k)}
+ return c}
+function stkEncode(im,label){for(const size of [512,420,340,260]){const c=stkDraw(im,label,size);for(const q of [.85,.7,.55]){const out=c.toDataURL('image/webp',q);if(out.length<=150000)return out;if(!out.startsWith('data:image/webp'))break}const png=c.toDataURL('image/png');if(png.length<=150000)return png}return ''}
+async function stickerMaker(file){if(!file)return;const im=await loadImg(file);if(!im)return snack('No se pudo leer la imagen');
+ sheet('Crear sticker',b=>{const pv=mk('canvas','stk-pv');pv.width=pv.height=256;const t=field('Texto (opcional)','',30),draw=()=>{const g=pv.getContext('2d');g.clearRect(0,0,256,256);g.drawImage(stkDraw(im,t.value.trim(),256),0,0)};t.oninput=draw;draw();
+  const done=send=>{const data=stkEncode(im,t.value.trim());if(!data)return snack('La imagen pesa demasiado; elige otra');if(!rememberSticker(data,me.name,me.id))return;closeSheet();if(!$('#emo').classList.contains('hidden')&&EM=='s')sPick();if(send&&cur)sendRaw(stkPack(data,me.name,me.id),'Sticker enviado');else snack('Sticker guardado en Mis stickers')};
+  const go=mk('button','btn',cur?'Crear y enviar':'Guardar sticker');go.onclick=()=>done(!!cur);b.append(pv,t,go);if(cur)b.append(actBtn('smile','Solo guardar en mis stickers',()=>done(0)))})}
+function stickerGallery(){const L=localStickers();sheet('Mis stickers',b=>{const grid=mk('div','stickergrid'),add=mk('button','stickeritem add');add.type='button';add.title='Crear sticker';add.innerHTML=ic('plus');add.onclick=()=>$('#stickerFile').click();grid.append(add);
+ L.forEach(st=>{const w=mk('button','stickeritem'),im=mk('img');w.type='button';im.src=st.data;im.alt='Sticker';im.loading='lazy';w.append(im);w.onclick=()=>stickerInfo(st,stickerGallery);grid.append(w)});
+ b.append(grid);if(!L.length)b.append(mk('div','sub','Todavía no tienes stickers. Toca + para crear uno o agrega los que te envíen.'))},{full:true})}
 function menu(S,m){if(String(m.i)[0]=='t'||m.f=='sys')return;const mine=m.f==me.id,age=now()-m.t,L=[];
- if(!m.d){L.push(['reply','Responder',()=>ctxSet('r',m)]);if(!String(m.x||'').startsWith('data:image/'))L.push(['copy','Copiar',()=>{try{navigator.clipboard.writeText(m.x);snack('Copiado')}catch(e){}}]);L.push(['book','Guardar mensaje',()=>saveMessage(S,m)]);L.push(['send','Reenviar',()=>forwardMessage(m)]);if(String(m.x||'').startsWith('data:image/')){L.push(['smile','Agregar a mis stickers',()=>addSticker(m.x,nameOf(S,m.f),m.f)]);L.push(['camera','Guardar foto',()=>savePhoto(m.x)])}}
+ if(!m.d){const sk=stkParse(m.x);L.push(['reply','Responder',()=>ctxSet('r',m)]);
+  if(sk)L.push(['info','Información del sticker',()=>stickerInfo(sk)]);
+  else if(isImg(m.x))L.push(['camera','Guardar foto',()=>savePhoto(m.x)]);
+  else{L.push(['copy','Copiar',()=>{try{navigator.clipboard.writeText(m.x);snack('Copiado')}catch(e){}}]);L.push(['book','Guardar mensaje',()=>saveMessage(S,m)])}
+  L.push(['send','Reenviar',()=>forwardMessage(m)])}
  if(mine&&!m.d&&age<900)L.push(['edit','Editar',()=>ctxSet('e',m)]);
  L.push(['trash','Eliminar para mí',()=>del(m,'me'),1]);
  if(mine&&!m.d&&age<172800)L.push(['trash','Eliminar para todos',()=>del(m,'all'),1]);
@@ -263,7 +295,7 @@ function blockAsk(num,name){ask('¿Bloquear a '+name+'?','No recibirás sus mens
 
 /* ---- botón + ---- */
 $('#newb').onclick=()=>{const m=$('#menu');m.innerHTML='';const p=mk('div','pop');m.append(p);m.classList.remove('hidden');m.onclick=e=>{if(e.target==m)m.classList.add('hidden')};
- [['userplus','c1','Agregar contacto','Busca a alguien por su número',addContact],['book','c2','Mis contactos','Ver, editar o eliminar',contactsSheet],['users','c3','Nuevo grupo','Elige contactos y ponle nombre',newGroup],['smile','c4','Mis stickers','Tus stickers personalizados',stickerGallery],['book','c2','Mensajes guardados','Mensajes que guardaste',savedMessages]].forEach(([i,c,t,s,f])=>{
+ [['userplus','c1','Agregar contacto','Busca a alguien por su número',addContact],['book','c2','Mis contactos','Ver, editar o eliminar',contactsSheet],['users','c3','Nuevo grupo','Elige contactos y ponle nombre',newGroup]].forEach(([i,c,t,s,f])=>{
   const b=mk('button','mi');b.innerHTML=`<span class="ico ${c}">${ic(i)}</span><span><b>${t}</b><small>${s}</small></span>`;b.onclick=()=>{m.classList.add('hidden');f()};p.append(b)})};
 
 /* ---- contactos ---- */
@@ -337,10 +369,11 @@ function profile(){sheet('Mi perfil',b=>{
  f.onchange=()=>{if(f.files[0]){const i=mk('img','av');i.src=URL.createObjectURL(f.files[0]);pv.replaceWith(i);pv=i}};
  const save=mk('button','btn','Guardar cambios');save.onclick=async()=>{const d={name:n.value,bio:bio.value};if(f.files[0])d.photo=f.files[0];const r=await api('profile',d);if(r.err)return snack(r.err);me=r;head();snack('Perfil actualizado');loadChats(1)};
  const num=mk('button','srow');num.innerHTML=`<div><b>${fmt(me.id)}</b><small>Tu número · toca para copiar</small></div>${ic('copy')}`;num.onclick=()=>{try{navigator.clipboard.writeText(fmt(me.id));snack('Número copiado')}catch(e){}};
- b.append(mk('div','cover'),pav,mk('div','big',me.name),n,bio,save,num,
+ b.append(mk('div','cover'),pav,mk('div','big',me.name),n,bio,save,num)},{full:true})}
+function settings(){sheet('Ajustes',b=>{
+ b.append(
   mk('div','grp','Privacidad'),swRow('Mostrar "en línea" y última vez','Si lo apagas, tampoco verás el de los demás',me.ps,async v=>{const r=await api('profile',{ps:v?1:0});if(!r.err)me=r}),
   swRow('Confirmación de lectura','El visto azul (✓✓). Si lo apagas, tampoco verás el de los demás',me.rr,async v=>{const r=await api('profile',{rr:v?1:0});if(!r.err)me=r}),
-  actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),
   mk('div','grp','Notificaciones'),swRow('Avisos dentro de la app','Tarjeta arriba cuando llega un mensaje',pref('cb'),v=>setPref('cb',v)),swRow('Sonido','Un sonidito al recibir mensajes',pref('cs'),v=>setPref('cs',v)));
  if(pushOK()){const pr=swRow('Notificaciones del sistema','Aunque tengas la app cerrada (opcional)',pushOn,async v=>{if(v){const ok=await enablePush();if(!ok)pr.querySelector('input').checked=false}else{try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}pushOn=false}catch(e){}}});b.append(pr)}
  if(NP()){const nb=actBtn('bell','Notificaciones del teléfono',async()=>{if(!(await ensureNotif(1)))return;snack('Notificaciones activadas');nativePush()});
@@ -350,8 +383,8 @@ function profile(){sheet('Mi perfil',b=>{
  const out=actBtn('logout','Cerrar sesión',async()=>{const NPl=NP();if(NPl){try{await api('apwoff');await NPl.signOut()}catch(e){}}try{const reg=await navigator.serviceWorker.getRegistration(),sb=reg&&await reg.pushManager.getSubscription();if(sb){await api('unpush',{endpoint:sb.endpoint});await sb.unsubscribe()}}catch(e){}await api('logout');location.reload()},1);
  b.append(mk('div','grp','Apariencia'),seg,mk('div','grp',''),out)},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
-$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',profile))});
-$('#attach').onclick=attachmentMenu;$('#photoFile').onchange=e=>sendMedia(e.target.files[0],false);$('#stickerFile').onchange=e=>sendMedia(e.target.files[0],true);
+$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings))});
+$('#attach').onclick=attachmentMenu;$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};
 
 const scheme=matchMedia('(prefers-color-scheme: dark)');scheme.addEventListener?.('change',()=>{try{if((localStorage.getItem('ct')||'system')==='system')theme('system')}catch(e){theme('system')}});
 theme((()=>{try{return localStorage.getItem('ct')||'system'}catch(e){return 'system'}})());eInit();start();

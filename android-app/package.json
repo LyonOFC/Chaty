@@ -1,7 +1,6 @@
-
 {
   "name": "chaty-android",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "dependencies": {
     "@capacitor/android": "9.0.0-rc.1",

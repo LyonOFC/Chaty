@@ -137,17 +137,25 @@ img.em{width:1.2em;height:1.2em;vertical-align:-.2em}
 #attach{width:36px;height:40px;flex:none;color:var(--m)}#bar input{font-size:16px}
 @media(max-width:859px){.hd{padding-left:10px}.hamburger{width:34px}.me .av{width:40px;height:40px}}
 
-.stickergrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stickeritem{position:relative;background:var(--s2);border-radius:14px;padding:6px;min-width:0}.stickeritem img{width:100%;aspect-ratio:1;object-fit:contain}.stickeritem button{position:absolute;right:4px;top:4px;background:var(--s1)}
 
 .sidebottom{padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--bd);display:flex;justify-content:flex-end}.sidebottom .fab{width:auto;min-width:54px;padding:0 18px;display:flex;align-items:center;gap:8px}.sidebottom .fab span{font-weight:700}.hd .hh{margin-left:2px}
 #auth .ai{background:color-mix(in srgb,var(--s1) 88%,transparent);border:1px solid var(--bd);border-radius:28px;padding:26px 20px;box-shadow:var(--sh);backdrop-filter:blur(18px)}
 
-/* Stickers compactos, estilo selector de WhatsApp */
-.stickergrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;align-items:center}
-.stickeritem{position:relative;display:grid;place-items:center;aspect-ratio:1;background:transparent;border:0;border-radius:10px;padding:5px;min-width:0;overflow:hidden}
+/* ---- Stickers estilo WhatsApp: pequeños, en cuadrícula, sin globo ---- */
+.m.stk,.m.me.stk{background:none;border:0;box-shadow:none;padding:2px 4px;border-radius:0}
+.m.stk .stkimg{display:block;width:128px;height:128px;object-fit:contain}
+.m.stk .h{width:fit-content;margin:-22px 4px 2px auto;position:relative;padding:1px 7px;border-radius:99px;background:#0009;color:#fff;opacity:1}
+.m.stk .h .tk.rd{color:var(--tick)}
+.stickergrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.stickeritem{display:grid;place-items:center;aspect-ratio:1;border-radius:12px;padding:4px;min-width:0;background:transparent}
 .stickeritem:active{background:var(--s2)}
-.stickeritem img{display:block;width:100%;height:100%;max-width:76px;max-height:76px;aspect-ratio:1;object-fit:contain}
-.sticker-delete{position:absolute;right:0;top:0;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--s2);color:var(--m);opacity:.78;pointer-events:auto}
-.sticker-preview{display:block;width:min(62vw,240px);height:min(62vw,240px);object-fit:contain;align-self:center;margin:8px auto}
+.stickeritem img{display:block;width:100%;height:100%;max-width:80px;max-height:80px;object-fit:contain}
+.stickeritem.add,.sti.add{border:2px dashed var(--bd);color:var(--m)}
+.sticker-preview{display:block;width:min(52vw,200px);height:min(52vw,200px);object-fit:contain;margin:8px auto}
 .sticker-meta{text-align:center;font-weight:700}
-@media(hover:hover){.stickeritem:hover .sticker-delete{opacity:1;pointer-events:auto}}
+.stk-pv{display:block;width:200px;height:200px;margin:4px auto;border-radius:20px;background:repeating-conic-gradient(var(--s2) 0 25%,var(--s3) 0 50%) 0 0/16px 16px}
+#emode{display:flex;gap:6px;padding:8px 10px 0}#emode button{flex:1;height:34px;border-radius:99px;font-weight:600;font-size:.85rem;color:var(--m);background:var(--s2)}#emode button.on{background:var(--s3);color:var(--t)}
+#egrid.stk{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-content:start}
+#egrid.stk .sti{height:auto;aspect-ratio:1;display:grid;place-items:center;padding:4px;min-width:0}
+.sti img{display:block;width:100%;height:100%;max-width:84px;max-height:84px;object-fit:contain}
+.sti.add svg{width:28px;height:28px}

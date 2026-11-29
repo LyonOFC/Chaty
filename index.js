@@ -458,6 +458,8 @@ async function act(a, b, me) {
       if (!R[1].rowsAffected) throw new E('Chat no encontrado', 404);
       const m = R[2].rows[0], o = { i: m.i, f: m.f, x: m.x, t: m.t, r: m.r };
       if (m.qi != null) o.q = { i: m.qi, f: m.qf, x: m.qx };
+      // quien escribe ya vio todo lo anterior: su propio mensaje marca el chat como leído para él
+      await q('UPDATE chaty_members SET rd=MAX(rd,?),dl=MAX(dl,?) WHERE chat=? AND user=?', [m.i, m.i, id, me]).catch(() => {});
       if (to.length) {
         waitUntil(pub(to, { t: 'm', c: id }));
         const pushText = sticker ? 'Sticker' : media ? '📷 Foto' : x;
@@ -468,10 +470,17 @@ async function act(a, b, me) {
     }
     case 'read': {
       const id = String(b.chat || '');
-      const mx = '(SELECT COALESCE(MAX(i),0) FROM chaty_msgs WHERE chat=?)';
-      const R = await q(`UPDATE chaty_members SET rd=MAX(rd,${mx}),dl=MAX(dl,${mx}) WHERE chat=? AND user=? AND (rd<${mx} OR dl<${mx}) RETURNING chat`, [id, id, id, me, id]);
+      // 1) el último mensaje del chat  2) se marca todo hasta ahí como leído y entregado (cada ? lleva su valor)
+      const top = (await q('SELECT COALESCE(MAX(i),0) m FROM chaty_msgs WHERE chat=?', [id]))[0].m;
+      const R = await q('UPDATE chaty_members SET rd=MAX(rd,?),dl=MAX(dl,?) WHERE chat=? AND user=? AND (rd<? OR dl<?) RETURNING chat', [top, top, id, me, top, top]);
       if (R.length) waitUntil(fan(id, me, { t: 'rc' }).catch(() => {}));
       return { ok: 1 };
+    }
+    case 'readall': {   // marcar TODOS los chats como leídos
+      const M = 'COALESCE((SELECT MAX(i) FROM chaty_msgs WHERE chat=chaty_members.chat),0)';
+      const R = await q(`UPDATE chaty_members SET rd=MAX(rd,${M}),dl=MAX(dl,${M}) WHERE user=? AND (rd<${M} OR dl<${M}) RETURNING chat`, [me]);
+      if (R.length) waitUntil(fan(R.map(r => r.chat), me, { t: 'rc' }).catch(() => {}));
+      return { ok: 1, n: R.length };
     }
     case 'typing': {
       const id = String(b.chat || '');

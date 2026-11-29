@@ -110,8 +110,8 @@ $('#fr').onsubmit=async e=>{e.preventDefault();if(!pickN)return $('#re').textCon
  const r=await api('register',d);r.err?$('#re').textContent=r.err:start()};
 async function loadCountries(){if(CT.length)return;const r=await api('countries');if(!Array.isArray(r))return;CT=r;$('#rc').innerHTML=CT.map(c=>`<option value="${c.code}">${c.name} (+${c.dial})</option>`).join('');await genNums()}
 async function start(){loadCountries();const m=await api('me');if(m.err)return showAuth(0);me=m;
- $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');$('#splash').classList.add('hidden');head();await loadChats(1);firstLoad=0;rt();pushInit();api('ping');setTimeout(askPush,2500);nativePush();setTimeout(askPush,2500);
- const c=new URLSearchParams(location.search).get('chat');if(c){try{history.replaceState(null,'','/')}catch(e){}openChat(c)}}
+ $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');$('#splash').classList.add('hidden');head();await loadChats(1);await refreshStatuses();firstLoad=0;rt();pushInit();api('ping');setTimeout(askPush,2500);nativePush();setTimeout(askPush,2500);
+ const inv=new URLSearchParams(location.search).get('invite');if(inv){const inf=await api('invite_info',{token:inv});if(!inf.err){sheet('Invitación a grupo',b=>{b.append(mk('div','sub',inf.name+' · '+inf.count+' participantes'));const j=mk('button','btn','Unirme');j.onclick=async()=>{const z=await api('invite_join',{token:inv});if(z.err)return snack(z.err);closeSheet();history.replaceState(null,'','/');await loadChats(1);openChat(z.id)};b.append(j)})}}const c=new URLSearchParams(location.search).get('chat');if(c){try{history.replaceState(null,'','/')}catch(e){}openChat(c)}}
 function head(){$('#prof').replaceChildren(av(me))}
 
 /* ============ notificaciones del sistema (opcional) ============ */
@@ -177,11 +177,35 @@ function onEv(d){
  if(d.t=='m'){loadChats();if(d.c==cur)poll()}
  else if(d.t=='u'){loadChats();if(d.c==cur)poll()}
  else if(d.t=='rc'){if(d.c==cur)poll()}
+ else if(d.t=='status'){refreshStatuses()}
  else if(d.t=='c'){loadChats(1);if(d.c==cur){const S=ST[d.c];if(S){S.rev=0;S.ready=0;poll()}}}
  else if(d.t=='ty'&&d.c==cur){const S=ST[cur];if(S){S.ty={u:d.u,t:Date.now()};hdr(S);setTimeout(()=>ST[cur]===S&&hdr(S),4600)}}}
 (function tick(){if(me){loadChats();poll()}setTimeout(tick,live?20000:3000)})();
 setInterval(()=>{if(me&&!document.hidden){api('ping');if(cur)poll()}},20000);
 document.addEventListener('visibilitychange',()=>{if(!me)return;if(document.hidden)api('ping',{away:1});else{api('ping');poll();loadChats()}});
+
+/* ============ estados ============ */
+let STATUS=[];
+async function refreshStatuses(){const r=await api('statuses');if(!Array.isArray(r))return;STATUS=r;const box=$('#statusPeople');box.innerHTML='';const grouped=[];r.forEach(x=>{let g=grouped.find(y=>y.user===x.user);if(!g){g={user:x.user,name:x.name,photo:x.photo,verified:x.verified,items:[]};grouped.push(g)}g.items.push(x)});grouped.forEach(g=>{if(g.user==me.id){const b=mk('button','status-person'),a=mk('span','status-ring');if(g.photo){const im=mk('img');im.src=U(g.photo);a.append(im)}else a.textContent=(g.name||'?')[0];b.append(a,mk('small','','Tu estado'));b.onclick=()=>viewStatus(g.items[0],0,g.items);box.append(b);return}const b=mk('button','status-person');const a=mk('span','status-ring');if(g.photo){const im=mk('img');im.src=U(g.photo);a.append(im)}else a.textContent=(g.name||'?')[0];b.append(a,mk('small','',g.name+(g.verified?' ✓':'')));b.onclick=()=>viewStatus(g.items[0],0,g.items);box.append(b)})}
+function statusUpload(file){return new Promise(resolve=>{const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{URL.revokeObjectURL(v.src);resolve(v.duration)};v.onerror=()=>resolve(0);v.src=URL.createObjectURL(file)})}
+async function publishStatus(kind,text,file){let mime='',chunks=[];if(file){if(file.size>18*1024*1024)return snack('El archivo supera el límite de 18 MB');mime=file.type;if(kind==='video'){const duration=await statusUpload(file);if(!duration||duration>60.05)return snack('El vídeo debe durar como máximo 1 minuto')}const buf=await file.arrayBuffer();const bytes=new Uint8Array(buf);for(let i=0;i<bytes.length;i+=180000){let bin='';for(let j=i;j<Math.min(i+180000,bytes.length);j++)bin+=String.fromCharCode(bytes[j]);chunks.push(btoa(bin))}}
+ const r=await api('status_create',{kind,text,mime,chunks:chunks.length});if(r.err)return snack(r.err);for(let i=0;i<chunks.length;i++){const u=await api('status_part',{id:r.id,part:i,data:chunks[i]});if(u.err){await api('status_delete',{id:r.id});return snack('No se pudo subir el archivo: '+u.err)}}const done=await api('status_finish',{id:r.id});if(done.err)return snack(done.err);snack('Estado publicado');await refreshStatuses()}
+function createStatus(){sheet('Crear estado',b=>{const t=mk('textarea','status-text');t.placeholder='¿Qué estás pensando?';t.maxLength=700;const photo=mk('button','btn ghost','Publicar foto o vídeo');photo.type='button';const send=mk('button','btn','Publicar texto');send.onclick=async()=>{if(!t.value.trim())return snack('Escribe algo primero');closeSheet();await publishStatus('text',t.value.trim())};photo.onclick=()=>{const f=mk('input');f.type='file';f.accept='image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';f.onchange=async()=>{const file=f.files[0];if(!file)return;const kind=file.type.startsWith('video/')?'video':'image';closeSheet();await publishStatus(kind,'',file)};f.click()};b.append(t,send,photo)})}
+async function viewStatus(st,index=0,groupItems=[st]){
+ await api('status_view',{id:st.id});
+ const showViewers=async()=>{const r=await api('status_viewers',{id:st.id});sheet('Visto por',box=>{(r||[]).forEach(u=>box.append(mk('div','status-viewer',(u.name||u.id)+' · '+hm(u.seen))))})};
+ const ownActions=()=>[actBtn('eye','Visto por '+st.views,showViewers),actBtn('trash','Eliminar estado',async()=>{await api('status_delete',{id:st.id});closeSheet();refreshStatuses()},1)];
+ const nextAction=()=>index+1<groupItems.length?actBtn('chevron-right','Siguiente estado',()=>viewStatus(groupItems[index+1],index+1,groupItems)):null;
+ if(st.kind==='text'){
+  sheet(st.name+(st.verified?' ✓':''),box=>{box.append(mk('div','status-text-view',st.text||''),mk('small','sub','Publicado '+new Date(st.created*1000).toLocaleString()));if(st.mine)box.append(...ownActions());if(nextAction())box.append(nextAction())});
+  return;
+ }
+ const r=await api('status_data',{id:st.id});if(r.err)return snack(r.err);
+ const bin=atob(r.parts.join('')),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const url=URL.createObjectURL(new Blob([bytes],{type:st.mime}));
+ sheet(st.name+(st.verified?' ✓':''),box=>{const el=st.kind==='video'?document.createElement('video'):document.createElement('img');el.src=url;if(st.kind==='video'){el.controls=true;el.autoplay=true;el.playsInline=true}el.className='status-media';box.append(el);if(st.mine)box.append(...ownActions());if(nextAction())box.append(nextAction())});
+}
+$('#myStatus').onclick=createStatus;
 
 /* ============ lista de chats ============ */
 async function loadChats(force){const r=await api('chats');if(!Array.isArray(r))return;const s=JSON.stringify(r);if(s===lastL&&!force)return;
@@ -193,7 +217,7 @@ function drawList(){const L=$('#list');L.innerHTML='';const q=qry.toLowerCase();
  if(!rows.length){const d=mk('div','nil');d.innerHTML=chats.length?'<span>Nada por aquí.</span>':'<span>Aún no tienes chats.<br>Agrega un contacto para empezar a hablar.</span>';
   if(!chats.length){const b=mk('button','btn','Agregar contacto');b.onclick=addContact;d.append(b)}L.append(d)}
  rows.forEach(c=>{const row=mk('div','row'+(cur==c.id?' on':'')+(unr(c)?' un':'')),i=mk('div','i2'),r1=mk('div','r1'),nm=mk('div','n',c.name);if(c.type!='p')nm.insertAdjacentHTML('beforeend',ic('users','sm'));
-  r1.append(nm,mk('div','tm',c.last?listTime(c.last.t):''));const r2=mk('div','r2'),l=mk('div','l'),x=c.last;
+  if(c.num==='14165550142'){const v=mk('span','verified-mark',' ✓');v.title='Cuenta oficial de empresa';nm.append(v)}r1.append(nm,mk('div','tm',c.last?listTime(c.last.t):''));const r2=mk('div','r2'),l=mk('div','l'),x=c.last;
   if(!x)l.textContent=c.type=='p'?fmt(c.num):'Grupo nuevo';else if(x.f=='sys')l.textContent=x.x;else if(x.d){l.innerHTML='<i>Mensaje eliminado</i>'}else{const p=x.f==me.id?'Tú: ':(c.type=='g'&&x.fn?x.fn+': ':'');rich(l,p+prevText(x.x))}
   r2.append(l);if(unr(c))r2.append(mk('div','bd',unr(c)>99?'99+':unr(c)));i.append(r1,r2);row.append(avd(c,'',c.on),i);row.onclick=()=>openChat(c.id);row.oncontextmenu=e=>{e.preventDefault();chatListMenu(c)};L.append(row)})}
 $('#q').oninput=e=>{qry=e.target.value.trim();drawList()};$('#sbtn').onclick=()=>{const s=document.querySelector('.srch');s.classList.toggle('open');if(s.classList.contains('open'))$('#q').focus();else{$('#q').value='';qry='';drawList()}};
@@ -202,7 +226,7 @@ function bump(id,t){const c=chats.find(x=>x.id==id);if(!c)return;c.last={f:me.id
 
 /* ============ chat ============ */
 const nameOf=(S,f)=>f==me.id?'Tú':(S.users[f]||{}).name||fmt(f);
-function hdr(S){const c=S.info||{},ty=S.ty&&Date.now()-S.ty.t<4500;$('#cname').textContent=c.name||'';let sub='';
+function hdr(S){const c=S.info||{},ty=S.ty&&Date.now()-S.ty.t<4500;$('#cname').textContent=(c.name||'')+(c.num==='14165550142'?'  ✓':'');let sub='';
  if(c.type=='g')sub=ty?nameOf(S,S.ty.u)+' está escribiendo…':(c.members||[]).map(u=>u.id==me.id?'Tú':u.name).join(', ');
  else sub=ty?'escribiendo…':presTxt(S.pres);
  const sm=$('#csub');sm.textContent=sub;sm.className=ty||(c.type=='p'&&S.pres&&S.pres.on)?'on':'';
@@ -223,7 +247,7 @@ function bubble(S,m){
  if(S.info.type=='g'&&!mine){const w=mk('div','w',nameOf(S,m.f));w.style.color=cols[hue(m.f)%cols.length];b.append(w)}
  if(m.q&&!m.d){const q=mk('div','q'),o=S.map[m.q.i],t=mk('span');q.append(mk('b','',nameOf(S,m.q.f)),t);rich(t,o&&o.d||!m.q.x?'Mensaje eliminado':m.q.x);
   q.onclick=e=>{e.stopPropagation();const el=$('#msgs').querySelector(`[data-i="${m.q.i}"]`);if(el){el.scrollIntoView({block:'center'});el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1200)}};b.append(q)}
- const t=mk('div','bt'),sk=!m.d&&stkParse(m.x);if(sk)b.classList.add('stk');if(m.d)t.textContent='Se eliminó este mensaje';else if(sk){const im=mk('img','stkimg');im.src=sk.data;im.alt='Sticker';im.loading='lazy';t.append(im)}else if(typeof m.x==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(m.x)){const im=mk('img','msgimg');im.src=m.x;im.alt='Imagen enviada';im.loading='lazy';im.onclick=e=>{e.stopPropagation();imageViewer(m.x)};t.append(im)}else rich(t,m.x);
+ const t=mk('div','bt'),sk=!m.d&&stkParse(m.x);if(sk)b.classList.add('stk');if(m.d)t.textContent='Se eliminó este mensaje';else if(sk){const im=mk('img','stkimg');im.src=sk.data;im.alt='Sticker';im.loading='lazy';t.append(im)}else if(typeof m.x==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(m.x)){const im=mk('img','msgimg');im.src=m.x;im.alt='Imagen enviada';im.loading='lazy';im.onclick=e=>{e.stopPropagation();imageViewer(m.x)};t.append(im)}else if(typeof m.x==='string'&&/\/join\/[A-Za-z0-9_-]{12,}/.test(m.x)){const token=m.x.match(/\/join\/([A-Za-z0-9_-]{12,})/)[1],card=mk('button','invite-card');card.type='button';card.append(mk('b','','Invitación a grupo de Chaty'),mk('small','','Cargando información del grupo…'),mk('strong','','Ver grupo'));card.onclick=async e=>{e.stopPropagation();const inf=await api('invite_info',{token});if(inf.err)return snack(inf.err);sheet('Invitación a grupo',box=>{if(inf.photo){const im=mk('img','invite-photo');im.src=U(inf.photo);box.append(im)}box.append(mk('div','sub',inf.name+' · '+inf.count+' participantes'));const j=mk('button','btn','Unirme');j.onclick=async()=>{const z=await api('invite_join',{token});if(z.err)return snack(z.err);closeSheet();await loadChats(1);openChat(z.id)};box.append(j)})};api('invite_info',{token}).then(inf=>{if(!inf.err){card.children[1].textContent=inf.name+' · '+inf.count+' participantes';if(inf.photo){const im=mk('img','invite-photo');im.src=U(inf.photo);card.prepend(im)}}});t.append(card)}else rich(t,m.x);
  const h=mk('div','h');h.append((m.fail?'No enviado · ':m.e?'editado · ':'')+hm(m.t));if(mine&&!m.d){const k=mk('span');k.innerHTML=tickOf(S,m);h.append(k)}
  b.append(t,h);b.onclick=()=>menu(S,m);return b}
 function render(S,bottom){if(!S||S.info.id!=cur&&S!==ST[cur])return;const M=$('#msgs'),near=M.scrollHeight-M.scrollTop-M.clientHeight<140,top=M.scrollTop;M.innerHTML='';let ld='';
@@ -333,7 +357,7 @@ function addContact(){sheet('Agregar contacto',b=>{
   sv.onclick=()=>save(0);sw.onclick=()=>save(1);res.append(nm,sv,sw)};
  go.onclick=look;n.onkeydown=e=>{if(e.key=='Enter')look()};b.append(mk('div','sub','Escribe el número de Chaty de la persona.'),n,er,go,res);setTimeout(()=>n.focus(),50)})}
 function userInfo(num){sheet('Contacto',async b=>{b.append(mk('div','sub','Cargando…'));const u=await api('user',{number:num});if(u.err){b.textContent=u.err;return}b.innerHTML='';
- const nm=u.alias||u.name,card=mk('div','card');card.append(av({id:u.id,name:nm,photo:u.photo}),mk('b','',nm));if(u.alias)card.append(mk('small','','Nombre en Chaty: '+u.name));card.append(mk('small','',fmt(u.id)));if(u.pres)card.append(mk('small','',presTxt(u.pres)));b.append(card,sec('Info.',u.bio),sec('En Chaty desde',dt(u.created)));
+ const nm=u.alias||u.name,card=mk('div','card');card.append(av({id:u.id,name:nm,photo:u.photo}),mk('b','',nm+(u.verified?'  ✓':'')));if(u.business)card.append(mk('small','verified-label','Cuenta oficial de empresa'));if(u.alias)card.append(mk('small','','Nombre en Chaty: '+u.name));card.append(mk('small','',fmt(u.id)));if(u.pres)card.append(mk('small','',presTxt(u.pres)));b.append(card,sec('Info.',u.bio),sec('En Chaty desde',dt(u.created)));
  if(u.me)return;
  b.append(actBtn('bubble','Enviar mensaje',()=>openDirect(u.id,{id:'',name:nm,photo:u.photo,type:'p',num:u.id,contact:u.contact})));
  if(u.contact){const al=field('Nombre del contacto',u.alias||u.name,25),sv=actBtn('edit','Guardar nombre',async()=>{const r=await api('alias',{number:u.id,alias:al.value});if(r.err)return snack(r.err);CON=null;snack('Nombre actualizado');await loadChats(1);if(cur)reopen();userInfo(num)});b.append(al,sv);
@@ -362,6 +386,7 @@ function newGroup(){const key=Math.random().toString(36).slice(2)+Date.now().toS
 function groupInfo(S){const g=S.info,admin=g.admin==me.id;sheet('Grupo',b=>{
  const card=mk('div','card');card.append(av({id:g.id,name:g.name,photo:g.photo}),mk('b','',g.name),mk('small','',(g.members||[]).length+' miembros'));b.append(card);
  if(g.created)b.append(sec('Creado',dt(g.created)+' por '+nameOf(S,g.admin)));
+ b.append(actBtn('link','Crear enlace de invitación',async()=>{const r=await api('invite_create',{chat:g.id});if(r.err)return snack(r.err);try{await navigator.clipboard.writeText(r.url);snack('Enlace copiado')}catch(e){sheet('Enlace de invitación',x=>{const f=field('Enlace',r.url,200);x.append(f,actBtn('copy','Copiar enlace',()=>navigator.clipboard.writeText(r.url)))})}}));
  if(admin){const n=field('Nombre del grupo',g.name,30),gf=Object.assign(mk('input'),{type:'file',accept:'image/*',hidden:true});
   gf.onchange=async()=>{if(!gf.files[0])return;const r=await api('gname',{chat:g.id,name:g.name,photo:gf.files[0]});if(r.err)return snack(r.err);snack('Foto del grupo actualizada');closeSheet();reopen()};
   b.append(gf,actBtn('camera','Cambiar foto del grupo',()=>gf.click()),n,actBtn('edit','Cambiar nombre',async()=>{const r=await api('gname',{chat:g.id,name:n.value});if(r.err)return snack(r.err);snack('Nombre actualizado');closeSheet();reopen()}),
@@ -380,7 +405,7 @@ function profile(){sheet('Mi perfil',b=>{
  f.onchange=()=>{if(f.files[0]){const i=mk('img','av');i.src=URL.createObjectURL(f.files[0]);pv.replaceWith(i);pv=i}};
  const save=mk('button','btn','Guardar cambios');save.onclick=async()=>{const d={name:n.value,bio:bio.value};if(f.files[0])d.photo=f.files[0];const r=await api('profile',d);if(r.err)return snack(r.err);me=r;head();snack('Perfil actualizado');loadChats(1)};
  const num=mk('button','srow');num.innerHTML=`<div><b>${fmt(me.id)}</b><small>Tu número · toca para copiar</small></div>${ic('copy')}`;num.onclick=()=>{try{navigator.clipboard.writeText(fmt(me.id));snack('Número copiado')}catch(e){}};
- b.append(mk('div','cover'),pav,mk('div','big',me.name),n,bio,save,num)},{full:true})}
+ b.append(mk('div','cover'),pav,mk('div','big',me.name+(me.verified?'  ✓':'')),me.business?mk('small','verified-label','Cuenta oficial de empresa'):mk('span'),n,bio,save,num)},{full:true})}
 function settings(){sheet('Ajustes',b=>{
  b.append(
   mk('div','grp','Privacidad'),swRow('Mostrar "en línea" y última vez','Si lo apagas, tampoco verás el de los demás',me.ps,async v=>{const r=await api('profile',{ps:v?1:0});if(!r.err)me=r}),

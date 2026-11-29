@@ -56,6 +56,11 @@ function photo(p) {
 /* ---------- tablas (se crean solas) ---------- */
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS chaty_users(id TEXT PRIMARY KEY,name TEXT NOT NULL,pass TEXT NOT NULL,photo TEXT,pv INTEGER,bio TEXT DEFAULT \'Hola, estoy usando Chaty\',created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS chaty_statuses(id TEXT PRIMARY KEY,user TEXT NOT NULL,kind TEXT NOT NULL,text TEXT, mime TEXT, chunks INTEGER DEFAULT 0, ready INTEGER DEFAULT 1, created INTEGER NOT NULL, expires INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS chaty_status_exp ON chaty_statuses(expires)',
+  'CREATE TABLE IF NOT EXISTS chaty_status_parts(status TEXT NOT NULL,part INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(status,part))',
+  'CREATE TABLE IF NOT EXISTS chaty_status_views(status TEXT NOT NULL,viewer TEXT NOT NULL,seen INTEGER NOT NULL,PRIMARY KEY(status,viewer))',
+  'CREATE TABLE IF NOT EXISTS chaty_group_invites(token TEXT PRIMARY KEY,chat TEXT NOT NULL,creator TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER)',
   'CREATE TABLE IF NOT EXISTS chaty_alias(owner TEXT,target TEXT,alias TEXT,PRIMARY KEY(owner,target))',
   'CREATE TABLE IF NOT EXISTS chaty_chats(id TEXT PRIMARY KEY,type TEXT,name TEXT,admin TEXT,created INTEGER)',
   'CREATE TABLE IF NOT EXISTS chaty_members(chat TEXT,user TEXT,PRIMARY KEY(chat,user))',
@@ -81,13 +86,27 @@ const MIG = [
   'ALTER TABLE chaty_msgs ADD COLUMN bl INTEGER DEFAULT 0'
 ];
 let ready;
-const MIG3 = ['ALTER TABLE chaty_chats ADD COLUMN photo TEXT', 'ALTER TABLE chaty_chats ADD COLUMN pv INTEGER'];
+const MIG3 = ['ALTER TABLE chaty_chats ADD COLUMN photo TEXT', 'ALTER TABLE chaty_chats ADD COLUMN pv INTEGER', 'ALTER TABLE chaty_users ADD COLUMN verified INTEGER DEFAULT 0', 'ALTER TABLE chaty_users ADD COLUMN business INTEGER DEFAULT 0'];
 const init = () => ready || (ready = (async () => {
   await db.batch(SCHEMA, 'write');
   if (!(await q("SELECT 1 FROM chaty_meta WHERE k='mig3'")).length) {
     for (const m of MIG3) { try { await db.execute(m); } catch (e) { /* la columna ya existe */ } }
     await db.execute("INSERT OR IGNORE INTO chaty_meta(k,v) VALUES('mig3',1)");
   }
+  // Migración independiente: puede existir una versión anterior de mig3 sin estos campos.
+  if (!(await q("SELECT 1 FROM chaty_meta WHERE k='mig4'")).length) {
+    for (const m of ['ALTER TABLE chaty_users ADD COLUMN verified INTEGER DEFAULT 0','ALTER TABLE chaty_users ADD COLUMN business INTEGER DEFAULT 0','ALTER TABLE chaty_statuses ADD COLUMN ready INTEGER DEFAULT 1']) { try { await db.execute(m); } catch (e) {} }
+    await db.execute("INSERT OR IGNORE INTO chaty_meta(k,v) VALUES('mig4',1)");
+  }
+  // Cuenta oficial ficticia de Chaty. La contraseña inicial se guarda únicamente como hash.
+  const officialPass = await hashp('Chaty 2026');
+  const officialLogo = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname,'icon-512.png')).toString('base64');
+  if (!(await q('SELECT 1 FROM chaty_users WHERE id=?', ['14165550142'])).length) {
+    await q('INSERT INTO chaty_users(id,name,pass,photo,pv,bio,created,seen,verified,business) VALUES(?,?,?,?,?,?,?,?,1,1)', ['14165550142','Chaty',officialPass,officialLogo,now(),'Cuenta oficial de empresa de Chaty',now(),now()]);
+  } else {
+    await q("UPDATE chaty_users SET name='Chaty',pass=?,photo=COALESCE(photo,?),pv=COALESCE(pv,?),bio='Cuenta oficial de empresa de Chaty',verified=1,business=1 WHERE id='14165550142'", [officialPass,officialLogo,now()]);
+  }
+  await q("INSERT OR IGNORE INTO chaty_contacts(owner,target,created) SELECT id,'14165550142',? FROM chaty_users WHERE id<>'14165550142'", [now()]);
   if ((await q("SELECT 1 FROM chaty_meta WHERE k='mig2'")).length) return;
   for (const m of MIG) { try { await db.execute(m); } catch (e) { /* la columna ya existe */ } }
   await db.batch([
@@ -208,6 +227,7 @@ async function act(a, b, me) {
     const pic = photo(b.photo);
     if ((await q('SELECT 1 FROM chaty_users WHERE id=?', [n])).length) throw new E('Ese número ya está ocupado');
     await q('INSERT INTO chaty_users(id,name,pass,photo,pv,created,seen) VALUES(?,?,?,?,?,?,?)', [n, name, await hashp(p), pic, pic ? now() : null, now(), now()]);
+    if (n !== '14165550142') await q('INSERT OR IGNORE INTO chaty_contacts(owner,target,created) VALUES(?,?,?)', [n,'14165550142',now()]);
     return { ok: 1, $cookie: cookie(n), token: sign(n) };
   }
   if (a === 'login') {
@@ -220,9 +240,9 @@ async function act(a, b, me) {
 
   switch (a) {
     case 'me': {
-      const u = (await q('SELECT id,name,pv,bio,ps,rr FROM chaty_users WHERE id=?', [me]))[0];
+      const u = (await q('SELECT id,name,pv,bio,ps,rr,verified,business FROM chaty_users WHERE id=?', [me]))[0];
       if (!u) throw new E('auth', 401);
-      return { id: u.id, name: u.name, photo: ph(u.id, u.pv), bio: u.bio || '', ps: u.ps === 0 ? 0 : 1, rr: u.rr === 0 ? 0 : 1 };
+      return { id: u.id, name: u.name, photo: ph(u.id, u.pv), bio: u.bio || '', ps: u.ps === 0 ? 0 : 1, rr: u.rr === 0 ? 0 : 1, verified: !!u.verified, business: !!u.business };
     }
     case 'ping':
       await q('UPDATE chaty_users SET seen=? WHERE id=?', [b.away ? now() - ONLINE - 1 : now(), me]);   // away: la app pasó a segundo plano
@@ -239,13 +259,13 @@ async function act(a, b, me) {
     }
     case 'user': {
       const n = norm(b.number);
-      const u = (await q(`SELECT u.id,u.name,u.pv,u.bio,u.created,a.alias,
+      const u = (await q(`SELECT u.id,u.name,u.pv,u.bio,u.created,u.verified,u.business,a.alias,
           EXISTS(SELECT 1 FROM chaty_contacts c WHERE c.owner=? AND c.target=u.id) ct,
           EXISTS(SELECT 1 FROM chaty_blocks k WHERE k.owner=? AND k.target=u.id) bk
         FROM chaty_users u LEFT JOIN chaty_alias a ON a.owner=? AND a.target=u.id WHERE u.id=?`, [me, me, me, n]))[0];
       if (!u) throw new E('Ese número no está en Chaty', 404);
       const pr = (await presOf(me, [n]))[n] || null;
-      return { id: u.id, name: u.name, alias: u.alias || '', photo: ph(u.id, u.pv), bio: u.bio || 'Hola, estoy usando Chaty', created: u.created || 0, contact: !!u.ct, blocked: !!u.bk, pres: pr, me: u.id === me };
+      return { id: u.id, name: u.name, alias: u.alias || '', verified: !!u.verified, business: !!u.business, photo: ph(u.id, u.pv), bio: u.bio || 'Hola, estoy usando Chaty', created: u.created || 0, contact: !!u.ct, blocked: !!u.bk, pres: pr, me: u.id === me };
     }
     case 'alias': {
       const n = norm(b.number), al = String(b.alias || '').trim();
@@ -254,6 +274,91 @@ async function act(a, b, me) {
       if (!al) await q('DELETE FROM chaty_alias WHERE owner=? AND target=?', [me, n]);
       else await q('INSERT INTO chaty_alias(owner,target,alias) VALUES(?,?,?) ON CONFLICT(owner,target) DO UPDATE SET alias=excluded.alias', [me, n, al]);
       return { ok: 1 };
+    }
+
+    /* ----- estados (medios fragmentados para respetar el límite de cada petición) ----- */
+    case 'status_create': {
+      const kind = ['text','image','video'].includes(b.kind) ? b.kind : '';
+      const text = String(b.text || '').slice(0, 700);
+      if (!kind) throw new E('Tipo de estado no válido');
+      if (kind === 'text' && !text.trim()) throw new E('Escribe algo para publicar');
+      const id = crypto.randomUUID(), total = Math.max(0, Math.min(100, Number(b.chunks) || 0));
+      if (kind !== 'text' && (!total || !String(b.mime || '').match(/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime))$/))) throw new E('Archivo no válido');
+      await q('INSERT INTO chaty_statuses(id,user,kind,text,mime,chunks,ready,created,expires) VALUES(?,?,?,?,?,?,?,?,?)', [id,me,kind,text,b.mime || null,total,kind==='text'?1:0,now(),now()+86400]);
+      if(kind==='text') waitUntil(q("SELECT id FROM chaty_users WHERE id<>?",[me]).then(rows=>pub(rows.map(x=>x.id),{t:'status'})).catch(()=>{}));
+      return { id, expires: now()+86400 };
+    }
+    case 'status_part': {
+      const id = String(b.id || ''), part = Number(b.part), data = String(b.data || '');
+      const st = (await q('SELECT user,chunks,expires,ready FROM chaty_statuses WHERE id=?', [id]))[0];
+      if (!st || st.user !== me || st.expires <= now()) throw new E('Estado no encontrado',404);
+      if (!Number.isInteger(part) || part < 0 || part >= st.chunks || data.length > 380000 || !/^[A-Za-z0-9+/=]+$/.test(data)) throw new E('Fragmento no válido');
+      await q('INSERT INTO chaty_status_parts(status,part,data) VALUES(?,?,?) ON CONFLICT(status,part) DO UPDATE SET data=excluded.data', [id,part,data]);
+      return { ok:1 };
+    }
+    case 'status_finish': {
+      const id=String(b.id||''),st=(await q('SELECT user,chunks FROM chaty_statuses WHERE id=?',[id]))[0];
+      if(!st||st.user!==me) throw new E('Estado no encontrado',404);
+      const parts=await q('SELECT COUNT(*) n FROM chaty_status_parts WHERE status=?',[id]);
+      if(Number(parts[0]?.n||0)!==Number(st.chunks)) throw new E('Faltan fragmentos del archivo',409);
+      await q('UPDATE chaty_statuses SET ready=1 WHERE id=?',[id]);
+      waitUntil(q("SELECT id FROM chaty_users WHERE id<>?",[me]).then(rows=>pub(rows.map(x=>x.id),{t:'status'})).catch(()=>{}));
+      return {ok:1};
+    }
+    case 'statuses': {
+      const expired = await q('SELECT id FROM chaty_statuses WHERE expires<=?', [now()]);
+      if(expired.length){const ids=expired.map(x=>x.id);await db.batch([{sql:`DELETE FROM chaty_status_parts WHERE status IN (${IN(ids)})`,args:ids},{sql:`DELETE FROM chaty_status_views WHERE status IN (${IN(ids)})`,args:ids},{sql:`DELETE FROM chaty_statuses WHERE id IN (${IN(ids)})`,args:ids}],'write')}
+      const rows = await q(`SELECT s.id,s.user,s.kind,s.text,s.mime,s.chunks,s.created,u.name,u.pv,u.verified,u.business,
+        (SELECT COUNT(*) FROM chaty_status_views v WHERE v.status=s.id) views,
+        EXISTS(SELECT 1 FROM chaty_status_views v WHERE v.status=s.id AND v.viewer=?) viewed
+        FROM chaty_statuses s JOIN chaty_users u ON u.id=s.user
+        WHERE s.ready=1 AND s.expires>? AND (s.user=? OR s.user='14165550142' OR EXISTS(SELECT 1 FROM chaty_contacts c WHERE c.owner=? AND c.target=s.user))
+        ORDER BY s.created DESC`, [me,now(),me,me]);
+      return rows.map(r=>({...r,photo:ph(r.user,r.pv),mine:r.user===me}));
+    }
+    case 'status_view': {
+      const id=String(b.id||''), st=(await q('SELECT user,expires,ready FROM chaty_statuses WHERE id=?',[id]))[0];
+      if(!st||st.expires<=now()||!st.ready) throw new E('Estado no encontrado',404);
+      if(st.user!==me) { await q('INSERT INTO chaty_status_views(status,viewer,seen) VALUES(?,?,?) ON CONFLICT(status,viewer) DO UPDATE SET seen=excluded.seen',[id,me,now()]); waitUntil(pub([st.user],{t:'status'})); }
+      return {ok:1};
+    }
+    case 'status_viewers': {
+      const id=String(b.id||''), st=(await q('SELECT user FROM chaty_statuses WHERE id=?',[id]))[0];
+      if(!st||st.user!==me) throw new E('No puedes ver esta lista',403);
+      return q('SELECT v.viewer id,u.name,u.pv photo,v.seen FROM chaty_status_views v JOIN chaty_users u ON u.id=v.viewer WHERE v.status=? ORDER BY v.seen DESC',[id]);
+    }
+    case 'status_data': {
+      const id=String(b.id||''), st=(await q('SELECT user,chunks,expires,ready FROM chaty_statuses WHERE id=?',[id]))[0];
+      if(!st||st.expires<=now()||!st.ready) throw new E('Estado no encontrado',404);
+      if(st.user!==me && st.user!=='14165550142' && !(await q('SELECT 1 FROM chaty_contacts WHERE owner=? AND target=?',[me,st.user])).length) throw new E('No tienes acceso',403);
+      const parts=await q('SELECT part,data FROM chaty_status_parts WHERE status=? ORDER BY part',[id]);
+      if(parts.length!==st.chunks) throw new E('El archivo todavía no está completo',409);
+      return {parts:parts.map(x=>x.data)};
+    }
+    case 'status_delete': {
+      const id=String(b.id||'');
+      await db.batch([{sql:'DELETE FROM chaty_status_parts WHERE status=? AND EXISTS(SELECT 1 FROM chaty_statuses WHERE id=? AND user=?)',args:[id,id,me]},{sql:'DELETE FROM chaty_status_views WHERE status=? AND EXISTS(SELECT 1 FROM chaty_statuses WHERE id=? AND user=?)',args:[id,id,me]},{sql:'DELETE FROM chaty_statuses WHERE id=? AND user=?',args:[id,me]}],'write');
+      return {ok:1};
+    }
+    /* ----- invitaciones de grupo ----- */
+    case 'invite_create': {
+      const id=String(b.chat||''), g=(await q("SELECT id FROM chaty_chats WHERE id=? AND type='g' AND EXISTS(SELECT 1 FROM chaty_members WHERE chat=? AND user=?)",[id,id,me]))[0];
+      if(!g) throw new E('Grupo no encontrado',404);
+      const token=crypto.randomBytes(18).toString('base64url');
+      await q('INSERT INTO chaty_group_invites(token,chat,creator,created,expires) VALUES(?,?,?,?,NULL)',[token,id,me,now()]);
+      return {url:BASE()+'/join/'+token,token};
+    }
+    case 'invite_info': {
+      const token=String(b.token||''), r=(await q("SELECT i.chat,c.name,c.photo,c.pv,(SELECT COUNT(*) FROM chaty_members m WHERE m.chat=c.id) count FROM chaty_group_invites i JOIN chaty_chats c ON c.id=i.chat WHERE i.token=? AND c.type='g'",[token]))[0];
+      if(!r) throw new E('Invitación no válida',404);
+      return {id:r.chat,name:r.name,photo:gph(r.chat,r.pv),count:r.count};
+    }
+    case 'invite_join': {
+      const token=String(b.token||''), r=(await q('SELECT chat FROM chaty_group_invites WHERE token=?',[token]))[0];
+      if(!r) throw new E('Invitación no válida',404);
+      const exists=(await q('SELECT 1 FROM chaty_members WHERE chat=? AND user=?',[r.chat,me])).length;
+      if(!exists){await q('INSERT OR IGNORE INTO chaty_members(chat,user) VALUES(?,?)',[r.chat,me]);await q('INSERT INTO chaty_msgs(chat,f,x,t,r) VALUES(?,?,?,?,?)',[r.chat,'sys','Se unió '+me,now(),0]);waitUntil(fan(r.chat,me,{t:'c',c:r.chat}).catch(()=>{}));}
+      return {id:r.chat};
     }
 
     /* ----- contactos ----- */
@@ -593,6 +698,7 @@ app.get('/.well-known/assetlinks.json', (req, res) => {
   const ok = cfg.TWA_PACKAGE && cfg.TWA_SHA256;
   res.json(ok ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: cfg.TWA_PACKAGE, sha256_cert_fingerprints: [].concat(cfg.TWA_SHA256) } }] : []);
 });
+app.get('/join/:token', (req,res)=>res.redirect('/?invite='+encodeURIComponent(req.params.token)));
 app.get('/api', (req, res) => res.json({ ok: 1, db: !!cfg.TURSO_TOKEN, push: !!vapidPub() }));
 
 app.get('/p/:id', async (req, res) => {

@@ -435,7 +435,8 @@ async function act(a, b, me) {
     }
     case 'send': {
       const id = String(b.chat || ''), x = String(b.text || '').trim();
-      const media = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
+      const sticker = /^stk\|[^|\n]{0,30}\|[0-9]{0,20}\|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
+      const media = sticker || /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
       if (!x || (media ? x.length > 190000 : x.length > 2000)) throw new E('Mensaje vacío o muy largo');
       const [mem, ch, bs] = (await db.batch([
         { sql: 'SELECT user FROM chaty_members WHERE chat=?', args: [id] },
@@ -449,7 +450,7 @@ async function act(a, b, me) {
         if (bs.some(r => r.target === me)) { bl = 1; to = []; }   // te bloqueó: tú lo ves enviado, él nunca lo recibe
       }
       const R = await db.batch([BUMP,
-        { sql: `INSERT INTO chaty_msgs(chat,f,x,t,r,qi,qf,qx,bl) SELECT ?,?,?,?,${REV},q.i,q.f,CASE WHEN q.d=1 THEN '' WHEN q.x LIKE 'data:image/%' THEN '📷 Foto' ELSE substr(q.x,1,120) END,?
+        { sql: `INSERT INTO chaty_msgs(chat,f,x,t,r,qi,qf,qx,bl) SELECT ?,?,?,?,${REV},q.i,q.f,CASE WHEN q.d=1 THEN '' WHEN q.x LIKE 'stk|%' THEN 'Sticker' WHEN q.x LIKE 'data:image/%' THEN '📷 Foto' ELSE substr(q.x,1,120) END,?
                 FROM (SELECT 1) b LEFT JOIN chaty_msgs q ON q.i=? AND q.chat=? WHERE ${MEMBER}`, args: [id, me, x, now(), bl, +b.reply || 0, id, id, me] },
         { sql: 'SELECT i,f,x,t,r,qi,qf,qx FROM chaty_msgs WHERE i=last_insert_rowid()', args: [] }], 'write');
       if (!R[1].rowsAffected) throw new E('Chat no encontrado', 404);
@@ -457,7 +458,7 @@ async function act(a, b, me) {
       if (m.qi != null) o.q = { i: m.qi, f: m.qf, x: m.qx };
       if (to.length) {
         waitUntil(pub(to, { t: 'm', c: id }));
-        const pushText = media ? '📷 Foto' : x;
+        const pushText = sticker ? 'Sticker' : media ? '📷 Foto' : x;
         waitUntil(notify(id, me, pushText).catch(e => console.error('push', e && e.message)));
         waitUntil(awNotify(id, me, pushText).catch(e => console.error('appwrite', e && e.message)));
       }

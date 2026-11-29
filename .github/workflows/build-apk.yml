@@ -47,6 +47,14 @@ jobs:
         working-directory: android-app
         run: node scripts/patch-android.js
 
+      - name: Usar la firma fija de Chaty
+        run: |
+          mkdir -p ~/.android
+          cp android-app/signing/debug.keystore ~/.android/debug.keystore
+
+      - name: Subir el número de versión
+        run: sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/" android-app/android/app/build.gradle
+
       - name: Compilar APK
         working-directory: android-app/android
         run: |

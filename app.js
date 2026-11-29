@@ -397,7 +397,7 @@ function settings(){sheet('Ajustes',b=>{
  b.append(mk('div','grp','Apariencia'),seg,mk('div','grp','Fondo del chat'),wg,mk('div','grp',''),out,mk('div','ver','Chaty · versión '+VER))},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
 $('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('checks','Marcar todo como leído',readAll),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings),mk('div','ver','Chaty · versión '+VER))});
-$('#attach').onclick=attachmentMenu;$('#camb').onclick=()=>$('#photoFile').click();$('#ver').textContent='Versión '+VER;
+$('#attach').onclick=attachmentMenu;$('#ver').textContent='Versión '+VER;
 $('#bnav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t=='set')settings();else document.querySelector('#fch [data-f="'+b.dataset.t+'"]').click()};
 document.addEventListener('click',e=>{const b=e.target.closest('.eye');if(!b)return;const i=document.getElementById(b.dataset.for);if(!i)return;const sh=i.type==='password';i.type=sh?'text':'password';b.classList.toggle('on',sh)});$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};
 

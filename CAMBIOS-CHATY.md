@@ -1,3 +1,16 @@
+# Cambios de esta actualización (stickers estilo WhatsApp y menús)
+
+- Los stickers ahora son pequeños y sin globo en el chat; en «Mis stickers» y en el selector se ven en cuadrícula de 4 columnas, como en WhatsApp.
+- El creador ya no aparece debajo de cada sticker: se ve solo al tocar el sticker → «Información del sticker» (ahí está «Agregar a mis stickers» y «Reenviar»).
+- Nuevo selector de stickers dentro del botón de emojis (pestañas Emojis / Stickers): al tocar uno se envía; el botón + crea uno nuevo.
+- Crear sticker ya no usa ventana prompt(): hay una hoja con vista previa y texto opcional.
+- Menús sin repetir: «Mensajes guardados», «Mis stickers», «Chats ocultos», «Contactos bloqueados» y «Dispositivos vinculados · BETA» solo están en el menú de tres rayas. «Mi perfil» solo tiene tu perfil; «Ajustes» tiene privacidad, notificaciones y apariencia.
+- Se quitaron del botón «Nuevo» y del botón + del chat las opciones repetidas.
+- Se arregló que una foto se mostrara como texto en la tarjeta de aviso y la vista previa.
+- IMPORTANTE: también hay que subir index.js (servidor) para que acepte el formato de sticker.
+
+---
+
 # Cambios de esta actualización
 
 - Se refuerza el marcado de lectura al entrar en una conversación y se sincronizan los contadores de lectura/entrega.

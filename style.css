@@ -124,3 +124,20 @@ img.em{width:1.2em;height:1.2em;vertical-align:-.2em}
  .m{max-width:62%}#toasts{left:auto;right:18px;align-items:flex-end}
  #menu .pop{right:auto;left:330px;top:70px}
 }
+
+/* ---------- actualización de interfaz Chaty ---------- */
+.hd{gap:9px}.hamburger{display:flex;flex-direction:column;justify-content:center;gap:4px;width:38px;height:40px;padding:8px;background:transparent}.hamburger span{height:2px;width:19px;background:var(--t);border-radius:4px}
+#side .me{order:1}#side .hh{order:2}#side .fab{order:3}
+#msgs{touch-action:pan-y;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;user-select:text}
+#main,#chat{overscroll-behavior:contain}body{overscroll-behavior:none}
+.q span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow:hidden;overflow-wrap:anywhere;line-height:1.35;max-height:2.7em}
+.msgimg{display:block;max-width:min(68vw,340px);max-height:360px;width:auto;height:auto;object-fit:contain;border-radius:12px;cursor:zoom-in}
+.viewerimg{display:block;max-width:100%;max-height:68dvh;object-fit:contain;margin:auto;border-radius:14px}
+.savedactions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#attach{width:36px;height:40px;flex:none;color:var(--m)}#bar input{font-size:16px}
+@media(max-width:859px){.hd{padding-left:10px}.hamburger{width:34px}.me .av{width:40px;height:40px}}
+
+.stickergrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stickeritem{position:relative;background:var(--s2);border-radius:14px;padding:6px;min-width:0}.stickeritem img{width:100%;aspect-ratio:1;object-fit:contain}.stickeritem button{position:absolute;right:4px;top:4px;background:var(--s1)}
+
+.sidebottom{padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--bd);display:flex;justify-content:flex-end}.sidebottom .fab{width:auto;min-width:54px;padding:0 18px;display:flex;align-items:center;gap:8px}.sidebottom .fab span{font-weight:700}.hd .hh{margin-left:2px}
+#auth .ai{background:color-mix(in srgb,var(--s1) 88%,transparent);border:1px solid var(--bd);border-radius:28px;padding:26px 20px;box-shadow:var(--sh);backdrop-filter:blur(18px)}

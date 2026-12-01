@@ -86,7 +86,7 @@ function toast(c){if(!pref('cb'))return;const T=$('#toasts');T.querySelectorAll(
  const t=mk('span');rich(t,pre+prevText(l.x));i.append(mk('b','',c.name),t);el.append(av(c),i);el.onclick=()=>{el.remove();closeSheet();openChat(c.id)};T.append(el);dropToast(el,5000);
  blip();try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 /* Quita de la barra del teléfono las notificaciones de chats que ya no tienen mensajes sin leer */
-const VER='1.2.0';
+const VER='1.3.0';
 /* mensajes sin leer reales: si lo último del chat lo escribí yo, ya lo vi todo */
 const unr=c=>c.last&&me&&c.last.f==me.id?0:(c.un||0);
 function navSync(){document.querySelectorAll('#bnav button').forEach(b=>b.classList.toggle('on',b.dataset.t=='g'?filt=='g':b.dataset.t=='all'?filt!='g':false))}
@@ -412,6 +412,32 @@ function groupInfo(S){const g=S.info,admin=g.admin==me.id;sheet('Grupo',b=>{
 /* ---- perfil y ajustes ---- */
 function blockedSheet(){sheet('Bloqueados',async b=>{b.append(mk('div','sub','Cargando…'));const L=await api('blocked');b.innerHTML='';if(!Array.isArray(L)||!L.length){b.append(mk('div','sub','No tienes contactos bloqueados.'));return}
  L.forEach(u=>{const r=crow({...u,bio:fmt(u.id)},()=>{}),x=mk('button','ib sm');x.innerHTML=ic('ban');x.style.color='var(--red)';x.title='Desbloquear';x.onclick=async()=>{await api('block',{number:u.id,on:0});CON=null;snack('Desbloqueado');r.remove();if(cur)poll()};r.append(x);b.append(r)})})}
+/* ---- dispositivos vinculados (bots de Chaty Baileys) ---- */
+function devicesSheet(){sheet('Dispositivos vinculados',b=>{
+ const intro=mk('div','sub','Vincula un bot a tu número para que lea y responda mensajes por ti. Enciende tu bot: te llegará un aviso y aquí podrás escribir el código que muestra su consola.');
+ const pend=mk('div','dvnote hidden'),pt=mk('b'),ps=mk('small');pend.append(pt,ps);
+ const code=field('Código del bot (8 caracteres)','',9,{autocapitalize:'characters',autocomplete:'off',spellcheck:false});code.classList.add('dvcode');
+ code.oninput=()=>{code.value=code.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')};
+ const go=mk('button','btn','Vincular bot'),msg=mk('div','sub'),list=mk('div','dvlist'),off=mk('div','sub hidden','Los bots todavía no están disponibles.');
+ b.append(intro,pend,code,go,msg,mk('div','grp','Bots vinculados'),list,off);
+ let iv=0;const stop=()=>{clearInterval(iv)};
+ const render=d=>{
+  off.classList.toggle('hidden',d.on!==false);go.disabled=code.disabled=d.on===false;
+  pend.classList.toggle('hidden',!d.pending);
+  if(d.pending){pt.textContent='🤖 Un bot ('+d.pending.device+') quiere vincularse';ps.textContent='Escribe abajo el código que aparece en la consola de tu bot.'}
+  list.innerHTML='';
+  if(!d.linked){list.append(mk('div','sub','No tienes ningún bot vinculado.'));return}
+  const r=mk('div','srow dvrow'),t=mk('div');t.append(mk('b','','Bot de tu número'),mk('small','','Vinculado el '+dt(d.linked.since)));
+  const x=mk('button','btn dng','Desvincular');
+  x.onclick=()=>ask('¿Desvincular tu bot?','Dejará de leer y responder mensajes desde tu número.','Desvincular',async()=>{const r2=await api('dunlink');if(r2.err)snack(r2.err);else snack('Bot desvinculado');devicesSheet()});
+  r.append(t,x);list.append(r)};
+ const load=async()=>{if(!document.body.contains(list)||$('#modal').classList.contains('hidden'))return stop();const d=await api('devices');if(!d.err&&document.body.contains(list))render(d)};
+ go.onclick=async()=>{const v=code.value.replace(/[^A-Z0-9]/g,'');if(v.length!=8){msg.textContent='El código tiene 8 letras o números.';return}
+  go.disabled=true;msg.textContent='Vinculando…';const r=await api('dlink',{code:v});go.disabled=false;
+  if(r.err){msg.textContent=r.err;return}
+  stop();snack('Bot vinculado ✓');devicesSheet()};
+ load();iv=setInterval(load,3000)})}
+
 function profile(){sheet('Mi perfil',b=>{
  const n=field('Nombre',me.name,25),bio=field('Info.',me.bio||'',80),f=Object.assign(mk('input'),{type:'file',accept:'image/*',hidden:true,id:'pf'});let pv=av(me);
  const pav=mk('div','pav'),lb=mk('label');lb.htmlFor='pf';lb.innerHTML=ic('camera','sm');pav.append(pv,lb,f);
@@ -434,7 +460,7 @@ function settings(){sheet('Ajustes',b=>{
  [['auto','Automático'],['noche','Noche'],['aurora','Aurora'],['ondas','Ondas'],['neon','Neón'],['estrellas','Estrellas'],['liso','Liso']].forEach(([k,l])=>{const x=mk('button','wall'+(k==curW?' on':''));x.type='button';x.dataset.w=k;x.innerHTML='<i></i><span>'+l+'</span>';x.onclick=()=>{wall(k);[...wg.children].forEach(y=>y.classList.toggle('on',y==x))};wg.append(x)});
  b.append(mk('div','grp','Apariencia'),seg,mk('div','grp','Fondo del chat'),wg,mk('div','grp',''),out,mk('div','ver','Chaty · versión '+VER))},{full:true})}
 $('#prof').onclick=profile;$('#th1').onclick=()=>theme(document.documentElement.dataset.theme=='dark'?'light':'dark');
-$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('checks','Marcar todo como leído',readAll),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados · BETA',()=>sheet('Dispositivos vinculados · Beta',x=>x.append(mk('div','sub','Disponible próximamente. Esta función todavía no está activa.')))),actBtn('palette','Ajustes',settings),mk('div','ver','Chaty · versión '+VER))});
+$('#hamb').onclick=()=>sheet('Chaty',b=>{b.append(actBtn('user','Mi perfil',profile),actBtn('checks','Marcar todo como leído',readAll),actBtn('book','Mensajes guardados',savedMessages),actBtn('smile','Mis stickers',stickerGallery),actBtn('eye','Chats ocultos',hiddenChatsSheet),actBtn('ban','Contactos bloqueados',blockedSheet),actBtn('phone','Dispositivos vinculados',devicesSheet),actBtn('palette','Ajustes',settings),mk('div','ver','Chaty · versión '+VER))});
 $('#attach').onclick=attachmentMenu;$('#ver').textContent='Versión '+VER;
 $('#bnav').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t==='set')settings();else if(b.dataset.t==='status')openStatusPage();else document.querySelector('#fch [data-f="'+b.dataset.t+'"]').click()};
 document.addEventListener('click',e=>{const b=e.target.closest('.eye');if(!b)return;const i=document.getElementById(b.dataset.for);if(!i)return;const sh=i.type==='password';i.type=sh?'text':'password';b.classList.toggle('on',sh)});$('#photoFile').onchange=e=>{const f=e.target.files[0];e.target.value='';sendMedia(f)};$('#stickerFile').onchange=e=>{const f=e.target.files[0];e.target.value='';stickerMaker(f)};

@@ -258,24 +258,37 @@ async function botFan(id, from, m, x) {
   if (m.q) event.q = { i: m.q.i, f: m.q.f, x: m.q.x };
   await Promise.all(bots.map(bt => bailsCall('bot_ingest', { bot: bt.id, event }).catch(e => console.error('bot_ingest', e && e.message))));
 }
+/* vincular / desvincular el bot del usuario (lo usan la pantalla "Dispositivos vinculados" y el chat oficial) */
+async function linkBot(me, rawCode) {
+  const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!/^[A-Z0-9]{8}$/.test(code)) throw new E('El código tiene 8 letras o números');
+  const u = (await q('SELECT name FROM chaty_users WHERE id=?', [me]))[0];
+  try { await bailsCall('bot_approve', { phone: me, code, name: u && u.name }); }
+  catch (e) { if (e.code === 404) throw new E('Código incorrecto o vencido. Reinicia tu bot para generar otro.', 404); throw e; }
+  await q('INSERT OR IGNORE INTO chaty_bots(id,since) VALUES(?,?)', [me, now()]);
+  await officialSay(me, '✅ Bot vinculado. Ya puede leer y responder mensajes desde tu número. Puedes desvincularlo en Dispositivos vinculados o escribiendo aquí: desvincular');
+  return { ok: 1 };
+}
+async function unlinkBot(me) {
+  await bailsCall('bot_unlink', { phone: me }).catch(() => {});
+  await q('DELETE FROM chaty_bots WHERE id=?', [me]);
+  await officialSay(me, '🔓 Listo: tus bots quedaron desvinculados.');
+  return { ok: 1 };
+}
+async function devicesInfo(me) {
+  const on = !!(cfg.BAILS_URL && cfg.BAILS_SECRET), row = (await q('SELECT since FROM chaty_bots WHERE id=?', [me]))[0];
+  let pending = null;
+  if (on) { try { const r = await bailsCall('bot_pending', { phone: me }); if (r.pending) pending = { device: String(r.pending.device || 'bot').slice(0, 30), t: r.pending.t || 0 }; } catch (e) {} }
+  return { on, linked: row ? { since: row.since } : null, pending };
+}
 /* el usuario escribe en el chat oficial: vincular (código de 8) o desvincular bots */
 async function officialCmd(id, me, x) {
   if (id !== 'p_' + [OFFICIAL_ID, me].sort().join('_') || !cfg.BAILS_URL || !cfg.BAILS_SECRET) return;
   const code = String(x).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (/^(DESVINCULAR|UNLINK)/.test(code)) {
-    await bailsCall('bot_unlink', { phone: me }).catch(() => {});
-    await q('DELETE FROM chaty_bots WHERE id=?', [me]);
-    return officialSay(me, '🔓 Listo: tus bots quedaron desvinculados.');
-  }
+  if (/^(DESVINCULAR|UNLINK)/.test(code)) return unlinkBot(me);
   if (!/^[A-Z0-9]{8}$/.test(code) || String(x).length > 14) return;
-  const me_ = (await q('SELECT name FROM chaty_users WHERE id=?', [me]))[0];
-  try {
-    await bailsCall('bot_approve', { phone: me, code, name: me_ && me_.name });
-    await q('INSERT OR IGNORE INTO chaty_bots(id,since) VALUES(?,?)', [me, now()]);
-    await officialSay(me, '✅ Bot vinculado. Ya puede leer y responder mensajes desde tu número. Para desvincularlo escribe aquí: desvincular');
-  } catch (e) {
-    if (e.code === 404) await officialSay(me, '❌ Ese código es incorrecto o ya venció. Reinicia tu bot para generar uno nuevo.');
-  }
+  try { await linkBot(me, code); }
+  catch (e) { if (e.code === 404) await officialSay(me, '❌ Ese código es incorrecto o ya venció. Reinicia tu bot para generar uno nuevo.'); }
 }
 /* la API Baileys le pide algo a Chaty en nombre de un bot (clave BAILS_SECRET) */
 async function botHook(b) {
@@ -498,6 +511,9 @@ async function act(a, b, me) {
       else await q('DELETE FROM chaty_blocks WHERE owner=? AND target=?', [me, n]);
       return { ok: 1 };
     }
+    case 'devices': return devicesInfo(me);
+    case 'dlink': return linkBot(me, b.code);
+    case 'dunlink': return unlinkBot(me);
     case 'blocked':
       return (await q('SELECT u.id,u.name,u.pv,a.alias FROM chaty_blocks k JOIN chaty_users u ON u.id=k.target LEFT JOIN chaty_alias a ON a.owner=k.owner AND a.target=u.id WHERE k.owner=? ORDER BY k.created DESC', [me]))
         .map(r => ({ id: r.id, name: r.alias || r.name, photo: ph(r.id, r.pv) }));

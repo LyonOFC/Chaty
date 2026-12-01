@@ -26,5 +26,8 @@ module.exports = {
   // Sirve para que la app abra a pantalla completa, sin barra de dirección.
   TWA_PACKAGE: env.TWA_PACKAGE || '',            // ej. 'app.vercel.chaty_weld.twa'
   TWA_SHA256: env.TWA_SHA256 || '',              // ej. '14:6D:E9:...'
-  SESSION_SECRET: env.SESSION_SECRET || ''
+  SESSION_SECRET: env.SESSION_SECRET || '',
+  HOST_SECRET: env.HOST_SECRET || 'c50fc04b9af628b03241dbe876a6a51edaaade9f',      // verificación de Chaty Host
+  BAILS_URL: env.BAILS_URL || 'https://chaty-baileys.vercel.app',   // API de bots (Chaty Baileys)
+  BAILS_SECRET: env.BAILS_SECRET || 'f4c299dd26c052387c4216898f8db720a37672c7'
 };

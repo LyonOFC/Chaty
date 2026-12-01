@@ -428,3 +428,11 @@ h1{font-size:2.5rem}
 #bar .send{width:54px;height:54px;flex:0 0 54px;border-radius:50%;background:#20c66b;color:#fff;box-shadow:none}
 #bar .send .i{width:25px;height:25px}
 #bar.hidden{display:none!important}
+
+/* dispositivos vinculados */
+.dvcode{text-align:center;font:700 1.15rem var(--ff)}
+.dvcode:not(:placeholder-shown){letter-spacing:.32em;text-transform:uppercase}
+.dvcode::placeholder{letter-spacing:0;text-transform:none;font-weight:500;font-size:.95rem}
+.dvnote{padding:14px;border-radius:15px;background:color-mix(in srgb,var(--a) 14%,var(--s2));border:1px solid color-mix(in srgb,var(--a) 45%,transparent)}.dvnote b{display:block}.dvnote small{color:var(--m)}
+.dvrow{cursor:default}.dvrow .btn{flex:none;width:auto;height:38px;padding:0 14px;font-size:.85rem}
+.dvlist{display:flex;flex-direction:column;gap:8px}

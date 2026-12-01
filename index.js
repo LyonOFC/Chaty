@@ -74,6 +74,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS chaty_push_user ON chaty_push(user)',
   'CREATE TABLE IF NOT EXISTS chaty_contacts(owner TEXT,target TEXT,created INTEGER,PRIMARY KEY(owner,target))',
   'CREATE TABLE IF NOT EXISTS chaty_blocks(owner TEXT,target TEXT,created INTEGER,PRIMARY KEY(owner,target))',
+  'CREATE TABLE IF NOT EXISTS chaty_bots(id TEXT PRIMARY KEY,since INTEGER)',
   'CREATE TABLE IF NOT EXISTS chaty_meta(k TEXT PRIMARY KEY,v INTEGER)',
   "INSERT OR IGNORE INTO chaty_meta(k,v) VALUES('rev',0)"
 ];
@@ -204,10 +205,114 @@ async function awNotify(id, from, x) {
 }
 
 /* ---------- acciones ---------- */
+/* ---------- Chaty Host + Bots (Chaty Baileys) ---------- */
+const OFFICIAL_ID = '14165550142';
+const secOK = (got, want, what) => {
+  want = String(want || ''); got = String(got || '');
+  if (!want) throw new E(what + ' no está configurado', 503);
+  const A = Buffer.from(got), B = Buffer.from(want);
+  if (A.length !== B.length || !crypto.timingSafeEqual(A, B)) throw new E('No autorizado', 403);
+};
+/* mensaje de la cuenta oficial "Chaty" hacia un usuario (códigos, avisos) */
+async function officialSay(to, text) {
+  const id = 'p_' + [OFFICIAL_ID, to].sort().join('_');
+  await db.batch([
+    { sql: "INSERT OR IGNORE INTO chaty_chats(id,type,created) VALUES(?,'p',?)", args: [id, now()] },
+    { sql: 'INSERT OR IGNORE INTO chaty_members(chat,user) VALUES(?,?)', args: [id, OFFICIAL_ID] },
+    { sql: 'INSERT OR IGNORE INTO chaty_members(chat,user) VALUES(?,?)', args: [id, to] },
+    BUMP,
+    { sql: `INSERT INTO chaty_msgs(chat,f,x,t,r) VALUES(?,?,?,?,${REV})`, args: [id, OFFICIAL_ID, text, now()] }], 'write');
+  waitUntil(pub([to], { t: 'm', c: id }));
+  waitUntil(notify(id, OFFICIAL_ID, text).catch(() => {}));
+  waitUntil(awNotify(id, OFFICIAL_ID, text).catch(() => {}));
+}
+
+/* ----- Chaty Host: buscar número y mandar código (la llama el panel con HOST_SECRET) ----- */
+async function hostAct(a, b) {
+  secOK(b.secret, cfg.HOST_SECRET, 'Chaty Host');
+  const n = norm(b.phone);
+  if (!n || n === OFFICIAL_ID) throw new E('Número inválido');
+  const u = (await q('SELECT id,name FROM chaty_users WHERE id=?', [n]))[0];
+  if (!u) throw new E('Ese número no está en Chaty', 404);
+  if (a === 'host_lookup') return { ok: 1, name: u.name };
+  const code = String(b.code || ''); if (!/^\d{6}$/.test(code)) throw new E('Código inválido');
+  await officialSay(n, '🔐 Tu código de Chaty Host es ' + code + '. Vence en 5 minutos. Si no lo pediste, ignora este mensaje y no lo compartas con nadie.');
+  return { ok: 1 };
+}
+
+/* ----- Bots (chaty-bails): Chaty <-> API Baileys ----- */
+async function bailsCall(a, body) {
+  if (!cfg.BAILS_URL || !cfg.BAILS_SECRET) throw new E('Los bots no están configurados', 503);
+  const r = await fetch(String(cfg.BAILS_URL).replace(/\/$/, '') + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a, secret: cfg.BAILS_SECRET, ...body }), signal: AbortSignal.timeout(8000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new E(j.err || 'Error en la API de bots', r.status === 404 ? 404 : 502);
+  return j;
+}
+/* un mensaje nuevo llega a los bots vinculados que son miembros del chat */
+async function botFan(id, from, m, x) {
+  if (!cfg.BAILS_URL || !cfg.BAILS_SECRET) return;
+  const bots = await q('SELECT b.id AS id FROM chaty_members m JOIN chaty_bots b ON b.id=m.user WHERE m.chat=? AND m.user<>?', [id, from]);
+  if (!bots.length) return;
+  const [ch, u] = await Promise.all([q('SELECT type FROM chaty_chats WHERE id=?', [id]), q('SELECT name FROM chaty_users WHERE id=?', [from])]);
+  const event = { chat: id, from, name: u[0] && u[0].name, text: x, g: !(ch[0] && ch[0].type === 'p'), mid: m.i, t: m.t };
+  if (m.q) event.q = { i: m.q.i, f: m.q.f, x: m.q.x };
+  await Promise.all(bots.map(bt => bailsCall('bot_ingest', { bot: bt.id, event }).catch(e => console.error('bot_ingest', e && e.message))));
+}
+/* el usuario escribe en el chat oficial: vincular (código de 8) o desvincular bots */
+async function officialCmd(id, me, x) {
+  if (id !== 'p_' + [OFFICIAL_ID, me].sort().join('_') || !cfg.BAILS_URL || !cfg.BAILS_SECRET) return;
+  const code = String(x).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/^(DESVINCULAR|UNLINK)/.test(code)) {
+    await bailsCall('bot_unlink', { phone: me }).catch(() => {});
+    await q('DELETE FROM chaty_bots WHERE id=?', [me]);
+    return officialSay(me, '🔓 Listo: tus bots quedaron desvinculados.');
+  }
+  if (!/^[A-Z0-9]{8}$/.test(code) || String(x).length > 14) return;
+  const me_ = (await q('SELECT name FROM chaty_users WHERE id=?', [me]))[0];
+  try {
+    await bailsCall('bot_approve', { phone: me, code, name: me_ && me_.name });
+    await q('INSERT OR IGNORE INTO chaty_bots(id,since) VALUES(?,?)', [me, now()]);
+    await officialSay(me, '✅ Bot vinculado. Ya puede leer y responder mensajes desde tu número. Para desvincularlo escribe aquí: desvincular');
+  } catch (e) {
+    if (e.code === 404) await officialSay(me, '❌ Ese código es incorrecto o ya venció. Reinicia tu bot para generar uno nuevo.');
+  }
+}
+/* la API Baileys le pide algo a Chaty en nombre de un bot (clave BAILS_SECRET) */
+async function botHook(b) {
+  secOK(b.secret, cfg.BAILS_SECRET, 'La conexión con bots');
+  if (b.kind === 'pair') {
+    const phone = norm(b.phone);
+    if (!phone || phone === OFFICIAL_ID || !(await q('SELECT 1 FROM chaty_users WHERE id=?', [phone])).length) throw new E('Ese número no está en Chaty', 404);
+    if (b.notify !== false) await officialSay(phone, '🤖 Un bot (' + (String(b.device || 'bot').replace(/[^\w .-]/g, '').slice(0, 30) || 'bot') + ') quiere vincularse a tu cuenta.\n\nSi fuiste tú, escribe aquí mismo el código de 8 caracteres que aparece en la consola de tu bot. Si no fuiste tú, ignora este mensaje.');
+    return { ok: 1 };
+  }
+  const bot = norm(b.bot);
+  if (!(await q('SELECT 1 FROM chaty_bots WHERE id=?', [bot])).length) throw new E('Ese bot no está vinculado', 403);
+  const chat = String(b.chat || '');
+  switch (b.kind) {
+    case 'send': {
+      let id = chat; if (!id) id = (await act('chat', { number: b.to }, bot)).id;
+      const r = await act('send', { chat: id, text: b.text, reply: b.reply }, bot);
+      return { ok: 1, msg: { i: r.msg.i, x: r.msg.x, t: r.msg.t }, chat: id };
+    }
+    case 'edit': return act('edit', { chat, id: b.id, text: b.text }, bot);
+    case 'del': return act('del', { chat, id: b.id, mode: 'all' }, bot);
+    case 'typing': case 'read': if (chat) await act(b.kind, { chat }, bot).catch(() => {}); return { ok: 1 };
+    case 'group': {
+      const [c, mem] = await Promise.all([q('SELECT name,admin,created FROM chaty_chats WHERE id=?', [chat]), q('SELECT u.id,u.name FROM chaty_members m JOIN chaty_users u ON u.id=m.user WHERE m.chat=?', [chat])]);
+      if (!c[0] || !mem.some(u => u.id === bot)) throw new E('Chat no encontrado', 404);
+      return { id: chat, name: c[0].name || '', admin: c[0].admin, created: c[0].created, members: mem.map(u => ({ id: u.id, name: u.name, admin: u.id === c[0].admin })) };
+    }
+  }
+  throw new E('Acción desconocida');
+}
+
 async function act(a, b, me) {
   if (a === 'countries') return Object.entries(C).map(([code, c]) => ({ code, name: c[0], dial: c[1], flag: c[3] }));
   if (a === 'vapid') return { key: vapidPub() };
   await init();
+  if (a === 'host_lookup' || a === 'host_code') return hostAct(a, b);   // Chaty Host
+  if (a === 'bot_hook') return botHook(b);   // Chaty Baileys
 
   if (a === 'numbers') {
     const c = C[b.cc]; if (!c) throw new E('País inválido');
@@ -571,6 +676,8 @@ async function act(a, b, me) {
         waitUntil(notify(id, me, pushText).catch(e => console.error('push', e && e.message)));
         waitUntil(awNotify(id, me, pushText).catch(e => console.error('appwrite', e && e.message)));
       }
+      waitUntil(botFan(id, me, o, x).catch(e => console.error('botFan', e && e.message)));
+      if (!media) waitUntil(officialCmd(id, me, x).catch(e => console.error('officialCmd', e && e.message)));
       return { ok: 1, msg: o };
     }
     case 'read': {

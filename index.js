@@ -205,7 +205,7 @@ async function awNotify(id, from, x) {
 }
 
 /* ---------- acciones ---------- */
-/* ---------- Chaty Host + Bots (Chaty Baileys) ---------- */
+/* ---------- Bots de Chaty Baileys (chaty-bails) ---------- */
 const OFFICIAL_ID = '14165550142';
 const secOK = (got, want, what) => {
   want = String(want || ''); got = String(got || '');
@@ -225,19 +225,6 @@ async function officialSay(to, text) {
   waitUntil(pub([to], { t: 'm', c: id }));
   waitUntil(notify(id, OFFICIAL_ID, text).catch(() => {}));
   waitUntil(awNotify(id, OFFICIAL_ID, text).catch(() => {}));
-}
-
-/* ----- Chaty Host: buscar número y mandar código (la llama el panel con HOST_SECRET) ----- */
-async function hostAct(a, b) {
-  secOK(b.secret, cfg.HOST_SECRET, 'Chaty Host');
-  const n = norm(b.phone);
-  if (!n || n === OFFICIAL_ID) throw new E('Número inválido');
-  const u = (await q('SELECT id,name FROM chaty_users WHERE id=?', [n]))[0];
-  if (!u) throw new E('Ese número no está en Chaty', 404);
-  if (a === 'host_lookup') return { ok: 1, name: u.name };
-  const code = String(b.code || ''); if (!/^\d{6}$/.test(code)) throw new E('Código inválido');
-  await officialSay(n, '🔐 Tu código de Chaty Host es ' + code + '. Vence en 5 minutos. Si no lo pediste, ignora este mensaje y no lo compartas con nadie.');
-  return { ok: 1 };
 }
 
 /* ----- Bots (chaty-bails): Chaty <-> API Baileys ----- */
@@ -324,7 +311,6 @@ async function act(a, b, me) {
   if (a === 'countries') return Object.entries(C).map(([code, c]) => ({ code, name: c[0], dial: c[1], flag: c[3] }));
   if (a === 'vapid') return { key: vapidPub() };
   await init();
-  if (a === 'host_lookup' || a === 'host_code') return hostAct(a, b);   // Chaty Host
   if (a === 'bot_hook') return botHook(b);   // Chaty Baileys
 
   if (a === 'numbers') {
